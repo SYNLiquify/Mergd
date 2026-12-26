@@ -531,7 +531,7 @@ public class M3Home extends Activity {
         LinearLayout top = new LinearLayout(this);
         top.setGravity(Gravity.CENTER_VERTICAL);
         top.setClipChildren(false);
-        FrameLayout.LayoutParams tp = new FrameLayout.LayoutParams(-1, u(relaunchHome ? 58 : 40));
+        FrameLayout.LayoutParams tp = new FrameLayout.LayoutParams(-1, relaunchHome ? -2 : u(40));
         tp.setMargins(u(44), u(16), u(44), 0);
         root.addView(top, tp);
 
@@ -614,19 +614,22 @@ public class M3Home extends Activity {
             dvp.setMargins(u(12), 0, u(12), 0);
             clkRow.addView(rlDivider, dvp);
 
-            LinearLayout metaCol = new LinearLayout(this);
-            metaCol.setOrientation(LinearLayout.VERTICAL);
-            rlDate = text(9.5f, M3Style.flex(650, 102));
-            rlDate.setLetterSpacing(.10f);
+            LinearLayout metaRow = new LinearLayout(this);
+            metaRow.setOrientation(LinearLayout.HORIZONTAL);
+            metaRow.setGravity(Gravity.CENTER_VERTICAL);
+            rlDate = text(10.5f, M3Style.flex(620, 102));
+            rlDate.setSingleLine(true);
+            rlDate.setMaxLines(1);
+            rlDate.setLetterSpacing(.08f);
             rlDate.setTextColor(M3Style.onSurfaceVar);
-            metaCol.addView(rlDate);
+            metaRow.addView(rlDate);
             LinearLayout wxRow = new LinearLayout(this);
             wxRow.setGravity(Gravity.CENTER_VERTICAL);
             addWeather(wxRow);
             LinearLayout.LayoutParams wxp = new LinearLayout.LayoutParams(-2, -2);
-            wxp.topMargin = u(2);
-            metaCol.addView(wxRow, wxp);
-            clkRow.addView(metaCol);
+            wxp.leftMargin = u(12);
+            metaRow.addView(wxRow, wxp);
+            clkRow.addView(metaRow);
             leftCol.addView(clkRow);
             top.addView(leftCol, new LinearLayout.LayoutParams(-2, -2));
 

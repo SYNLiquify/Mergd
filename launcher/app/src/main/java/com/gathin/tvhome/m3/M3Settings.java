@@ -1345,7 +1345,8 @@ public class M3Settings extends Activity {
         ImageView ic = new ImageView(this);
         if (appDrawable != null) {
             ic.setImageDrawable(appDrawable.mutate());
-            ic.setPadding(u(themedApp ? 5 : 2), u(themedApp ? 5 : 2), u(themedApp ? 5 : 2), u(themedApp ? 5 : 2));
+            ic.setPadding(0, 0, 0, 0);
+            ic.setScaleType(ImageView.ScaleType.CENTER_CROP);
             ic.setOutlineProvider(new android.view.ViewOutlineProvider() {
                 @Override public void getOutline(View v, android.graphics.Outline o) {
                     o.setOval(0, 0, v.getWidth(), v.getHeight());

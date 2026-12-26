@@ -645,8 +645,8 @@ public final class M3Panel extends Activity {
             if (customIcon) {
                 Drawable d = appDrawable.mutate();
                 icon.setImageDrawable(d);
-                icon.setPadding(u(themed ? 6 : 3), u(themed ? 6 : 3), u(themed ? 6 : 3), u(themed ? 6 : 3));
-                icon.setScaleType(ImageView.ScaleType.FIT_CENTER);
+                icon.setPadding(0, 0, 0, 0);
+                icon.setScaleType(ImageView.ScaleType.CENTER_CROP);
                 icon.setOutlineProvider(new android.view.ViewOutlineProvider() {
                     @Override public void getOutline(View v, android.graphics.Outline o) {
                         o.setOval(0, 0, v.getWidth(), v.getHeight());

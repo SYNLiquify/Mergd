@@ -97,7 +97,18 @@ public final class M3Lang {
     }
 
     public static void setSavedTag(Context c, String tag) {
-        M3Data.setOpt(c, KEY_LANG, tag == null ? "" : tag.trim());
+        String clean = tag == null ? "" : tag.trim();
+        M3Data.setOpt(c, KEY_LANG, clean);
+        // Auto-pick temperature unit (°F for US/English, °C for metric locales); user can still override in Clock & Weather
+        boolean useFahrenheit;
+        if (clean.isEmpty()) {
+            Locale sys = android.content.res.Resources.getSystem().getConfiguration().getLocales().get(0);
+            String cc = sys == null ? "" : sys.getCountry();
+            useFahrenheit = "US".equalsIgnoreCase(cc) || "LR".equalsIgnoreCase(cc) || "MM".equalsIgnoreCase(cc);
+        } else {
+            useFahrenheit = "en".equalsIgnoreCase(clean) || "en-US".equalsIgnoreCase(clean);
+        }
+        M3Data.setOpt(c, "weather_f", useFahrenheit);
         apply(c);
     }
 
