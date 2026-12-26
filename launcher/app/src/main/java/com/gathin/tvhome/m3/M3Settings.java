@@ -148,8 +148,8 @@ public class M3Settings extends Activity {
         left.setClipChildren(false);
         FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(u(252), -1, Gravity.TOP | Gravity.START);
         lp.leftMargin = u(44);
-        lp.topMargin = u(34);
-        lp.bottomMargin = u(24);
+        lp.topMargin = u(24);
+        lp.bottomMargin = u(16);
         root.addView(left, lp);
 
         TextView chip = text(8.5f, M3Style.flex(650, 100), M3Style.onSurface);
@@ -260,15 +260,19 @@ public class M3Settings extends Activity {
             navPills.add(pill);
         }
 
-        help = text(10.5f, M3Style.flex(420, 100), M3Style.onSurfaceVar);
-        help.setLineSpacing(u(2.5f), 1);
-        LinearLayout.LayoutParams hp = new LinearLayout.LayoutParams(-1, -2);
-        hp.topMargin = u(14);
+        help = text(10f, M3Style.flex(420, 100), M3Style.onSurfaceVar);
+        help.setLineSpacing(u(2f), 1);
+        help.setMaxLines(2);
+        help.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        LinearLayout.LayoutParams hp = new LinearLayout.LayoutParams(-1, 0, 1f);
+        hp.topMargin = u(10);
         left.addView(help, hp);
 
-        status = text(10.5f, M3Style.flex(600, 100), M3Style.primary);
+        status = text(10f, M3Style.flex(600, 100), M3Style.primary);
+        status.setMaxLines(2);
+        status.setEllipsize(android.text.TextUtils.TruncateAt.END);
         LinearLayout.LayoutParams sp = new LinearLayout.LayoutParams(-1, -2);
-        sp.topMargin = u(6);
+        sp.topMargin = u(4);
         left.addView(status, sp);
 
         // Right pane: scrollable category title + optional live preview + rows (extra horizontal room so scaled focus outlines never clip)
