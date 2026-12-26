@@ -2646,9 +2646,8 @@ public class M3Settings extends Activity {
 
     private void showXperience() {
         boolean has = M3Data.hasXperience(this);
-        clear(XPERIENCE, "Xperience", "Paste your add-on's link: it ends in /manifest.json. The Google TV app on your "
-                + "phone has a keyboard, so you can paste it from there." + (has ? " Your current link stays until a "
-                + "new one is checked." : ""));
+        clear(XPERIENCE, "Xperience", M3Lang.t("Paste your add-on's link: it ends in /manifest.json. The Google TV app on your phone has a keyboard, so you can paste it from there.")
+                + (has ? " " + M3Lang.t("Your current link stays until a new one is checked.") : ""));
         EditText field = field(has ? "A new link, https://\u2026/manifest.json" : "https://\u2026/manifest.json",
                 InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
         Runnable connect = () -> {

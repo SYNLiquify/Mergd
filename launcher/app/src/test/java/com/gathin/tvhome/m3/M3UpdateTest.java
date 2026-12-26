@@ -39,11 +39,14 @@ public class M3UpdateTest {
     }
 
     @Test
-    public void acceptsEitherReleaseAssetNameAndRejectsDebug() {
-        assertTrue(M3Update.matchesAsset("app-release.apk"));
+    public void acceptsReleaseAssetsInDeterministicPriorityAndRejectsDebug() {
+        assertTrue(M3Update.matchesAsset("app-general.apk"));
         assertTrue(M3Update.matchesAsset("m3-home.apk"));
+        assertTrue(M3Update.matchesAsset("app-release.apk"));
+        assertTrue(M3Update.assetRank("app-general.apk") < M3Update.assetRank("m3-home.apk"));
+        assertTrue(M3Update.assetRank("m3-home.apk") < M3Update.assetRank("app-release.apk"));
         assertFalse(M3Update.matchesAsset("app-debug.apk"));
-        assertFalse(M3Update.matchesAsset("app-general.apk"));
+        assertEquals(-1, M3Update.assetRank("app-debug.apk"));
         assertFalse(M3Update.matchesAsset(""));
         assertFalse(M3Update.matchesAsset(null));
     }
