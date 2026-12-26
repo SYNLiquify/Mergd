@@ -98,6 +98,13 @@ public class M3Settings extends Activity {
         if (busy) return;
         if (page == HOME_APPS && getIntent().getBooleanExtra(EXTRA_HOME_APPS, false)) { finish(); return; }
         if (page == TOP_LEFT && getIntent().getBooleanExtra(EXTRA_TOP_LEFT, false)) { finish(); return; }
+        if (page == MAIN && qsMovingId != null) {
+            qsMovingId = null;
+            renderQuickPreview(qsSelectedId);
+            lockRightPaneFocus();
+            status.setText("Placed.");
+            return;
+        }
         if (page != MAIN) {
             selectCategory(activeCat, true);
             return;
@@ -939,7 +946,7 @@ public class M3Settings extends Activity {
 
     // ------------------------------------------------------------------ Live Previews (left pane)
 
-    private String qsSelectedId;
+    private String qsSelectedId, qsMovingId;
     private LinearLayout qsActionsBar;
 
     private void renderQuickPreview() { renderQuickPreview(null); }
@@ -981,7 +988,7 @@ public class M3Settings extends Activity {
         clk.setText(android.text.format.DateFormat.getTimeFormat(this).format(new java.util.Date()));
         head.addView(clk, new LinearLayout.LayoutParams(0, -2, 1));
         TextView tag = text(8, M3Style.flex(650, 100), M3Style.primary);
-        tag.setText(PanelButtons.on(this) ? "CLICK ANY TILE TO EDIT" : "PANEL OFF");
+        tag.setText(qsMovingId != null ? "ARROWS MOVE \u00b7 OK TO PLACE" : PanelButtons.on(this) ? "OK: EDIT \u00b7 HOLD OK: MOVE" : "PANEL OFF");
         head.addView(tag);
         card.addView(head, new LinearLayout.LayoutParams(-1, -2));
 
@@ -1007,26 +1014,62 @@ public class M3Settings extends Activity {
         Set<String> hidden = PanelButtons.hidden(this);
         List<String> here = PanelButtons.here(this);
         boolean themedApps = PanelButtons.themedApps(this);
+        List<String> shownIds = new ArrayList<>();
         for (String id : here) {
             if (PanelButtons.needsHelper(id) || hidden.contains(id)) continue;
+            shownIds.add(id);
             boolean sel = id.equals(qsSelectedId);
-            View tv = miniTile(PanelButtons.icon(id), null, false, PanelButtons.name(id), true, sel);
+            boolean moving = id.equals(qsMovingId);
+            View tv = miniTile(PanelButtons.icon(id), null, false, PanelButtons.name(id), true, sel, moving);
             tv.setTag(id);
             tv.setOnClickListener(v -> {
+                if (id.equals(qsMovingId)) {
+                    qsMovingId = null;
+                    renderQuickPreview(id);
+                    lockRightPaneFocus();
+                    status.setText("Placed " + PanelButtons.name(id) + ".");
+                    return;
+                }
                 qsSelectedId = id;
+                qsMovingId = null;
                 renderQuickPreview(id);
                 lockRightPaneFocus();
                 if (qsActionsBar != null && qsActionsBar.getChildCount() > 0) qsActionsBar.getChildAt(0).requestFocus();
             });
+            tv.setOnLongClickListener(v -> {
+                qsSelectedId = id;
+                qsMovingId = id;
+                renderQuickPreview(id);
+                lockRightPaneFocus();
+                status.setText("Moving " + PanelButtons.name(id) + " \u2014 use arrows, OK or Back to place.");
+                return true;
+            });
+            if (moving) {
+                tv.setOnKeyListener((v, code, e) -> {
+                    if (e.getAction() != KeyEvent.ACTION_DOWN) return false;
+                    int delta = code == KeyEvent.KEYCODE_DPAD_LEFT ? -1 : code == KeyEvent.KEYCODE_DPAD_RIGHT ? 1
+                            : code == KeyEvent.KEYCODE_DPAD_UP ? -2 : code == KeyEvent.KEYCODE_DPAD_DOWN ? 2 : 0;
+                    if (delta == 0) return false;
+                    List<String> before = PanelButtons.order(this);
+                    List<String> after = PanelButtons.move(before, shownIds, id, delta);
+                    if (!after.equals(before)) {
+                        M3Data.setOpt(this, PanelButtons.ORDER, String.join(",", after));
+                        renderQuickPreview(id);
+                        lockRightPaneFocus();
+                    }
+                    return true;
+                });
+            }
             miniTiles.add(tv);
         }
         for (String pkg : PanelButtons.apps(this)) {
             String appTag = "app:" + pkg;
             boolean sel = appTag.equals(qsSelectedId);
-            View tv = miniTile(R.drawable.m3_ic_apps, M3Data.appIcon(this, pkg), themedApps, M3Data.appLabel(this, pkg), true, sel);
+            View tv = miniTile(R.drawable.m3_ic_apps, M3Data.appIcon(this, pkg), themedApps, M3Data.appLabel(this, pkg), true, sel, false);
             tv.setTag(appTag);
             tv.setOnClickListener(v -> {
                 qsSelectedId = appTag;
+                qsMovingId = null;
                 renderQuickPreview(appTag);
                 lockRightPaneFocus();
                 if (qsActionsBar != null && qsActionsBar.getChildCount() > 0) qsActionsBar.getChildAt(0).requestFocus();
@@ -1091,15 +1134,15 @@ public class M3Settings extends Activity {
                     showPanel(null, true);
                     status.setText(PanelButtons.name(id) + " moved to Hidden / Available panels.");
                 }), qsChipLp(false));
-                qsActionsBar.addView(qsActionChip("\u2039 Move earlier", () -> {
-                    List<String> before = PanelButtons.order(this), after = PanelButtons.move(before, here, id, -1);
-                    if (!after.equals(before)) M3Data.setOpt(this, PanelButtons.ORDER, String.join(",", after));
+                qsActionsBar.addView(qsActionChip("Move with arrows", () -> {
+                    qsMovingId = id;
                     renderQuickPreview(id);
                     lockRightPaneFocus();
+                    status.setText("Moving " + PanelButtons.name(id) + " \u2014 use arrows, OK or Back to place.");
                 }), qsChipLp(true));
-                qsActionsBar.addView(qsActionChip("Move later \u203a", () -> {
-                    List<String> before = PanelButtons.order(this), after = PanelButtons.move(before, here, id, 1);
-                    if (!after.equals(before)) M3Data.setOpt(this, PanelButtons.ORDER, String.join(",", after));
+                qsActionsBar.addView(qsActionChip("Done", () -> {
+                    qsSelectedId = null;
+                    qsMovingId = null;
                     renderQuickPreview(id);
                     lockRightPaneFocus();
                 }), qsChipLp(true));
@@ -1193,17 +1236,17 @@ public class M3Settings extends Activity {
         return f;
     }
 
-    private LinearLayout miniTile(int icRes, android.graphics.drawable.Drawable appDrawable, boolean themedApp, String label, boolean visible, boolean selected) {
+    private LinearLayout miniTile(int icRes, android.graphics.drawable.Drawable appDrawable, boolean themedApp, String label, boolean visible, boolean selected, boolean moving) {
         LinearLayout t = new LinearLayout(this);
         t.setGravity(Gravity.CENTER_VERTICAL);
         t.setPadding(u(8), 0, u(10), 0);
         t.setAlpha(visible ? 1f : 0.38f);
         Runnable paintTile = () -> {
             boolean has = t.isFocused();
-            android.graphics.drawable.GradientDrawable bg = M3Style.round(
-                    has ? M3Style.secondaryContainer : selected ? M3Style.secondaryContainer : M3Style.surfaceHighest, 19);
+            int fill = moving ? M3Style.primary : has ? M3Style.secondaryContainer : selected ? M3Style.secondaryContainer : M3Style.surfaceHighest;
+            android.graphics.drawable.GradientDrawable bg = M3Style.round(fill, 19);
             if (has) bg.setStroke(u(2.2f), M3Style.onSurface);
-            else if (selected) bg.setStroke(u(1.5f), M3Style.primary);
+            else if (selected || moving) bg.setStroke(u(1.5f), M3Style.primary);
             t.setBackground(bg);
         };
         paintTile.run();
@@ -1217,16 +1260,16 @@ public class M3Settings extends Activity {
                 }
             });
             ic.setClipToOutline(true);
-            if (themedApp) ic.setColorFilter(M3Style.onSecondaryContainer, android.graphics.PorterDuff.Mode.SRC_IN);
+            if (themedApp) ic.setColorFilter(moving ? M3Style.primary : M3Style.onSecondaryContainer, android.graphics.PorterDuff.Mode.SRC_IN);
         } else {
             ic.setImageResource(icRes);
             ic.setPadding(u(5), u(5), u(5), u(5));
-            ic.setImageTintList(android.content.res.ColorStateList.valueOf(M3Style.onSecondaryContainer));
+            ic.setImageTintList(android.content.res.ColorStateList.valueOf(moving ? M3Style.primary : M3Style.onSecondaryContainer));
         }
-        ic.setBackground(M3Style.round(M3Style.secondaryContainer, 99));
+        ic.setBackground(M3Style.round(moving ? M3Style.onPrimary : M3Style.secondaryContainer, 99));
         t.addView(ic, new LinearLayout.LayoutParams(u(24), u(24)));
-        TextView tv = text(10, M3Style.flex(680, 100), M3Style.onSurface);
-        tv.setText(visible ? label : label + " (Off)");
+        TextView tv = text(10, M3Style.flex(680, 100), moving ? M3Style.onPrimary : M3Style.onSurface);
+        tv.setText(moving ? "\u2194 " + label : visible ? label : label + " (Off)");
         tv.setMaxLines(1);
         tv.setEllipsize(android.text.TextUtils.TruncateAt.END);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, -2, 1);
@@ -1236,7 +1279,8 @@ public class M3Settings extends Activity {
         t.setOnFocusChangeListener((v, has) -> {
             paintTile.run();
             M3Style.springScale(v, has ? 1.03f : 1f);
-            if (has) help.setText("Press OK on " + label + " to hide/show, reorder, or remove it.");
+            if (has) help.setText(moving ? "Use arrow keys to move " + label + ". Press OK or Back to place."
+                    : "OK: Hide or move " + label + ". Hold OK: drag with arrows right away.");
         });
         return t;
     }
