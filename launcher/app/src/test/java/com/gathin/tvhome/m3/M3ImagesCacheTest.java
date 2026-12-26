@@ -22,23 +22,37 @@ public class M3ImagesCacheTest {
     public void sizedCapsTmdbAtW1280() {
         String orig = "https://image.tmdb.org/t/p/original/abc123.jpg";
         assertEquals("https://image.tmdb.org/t/p/w185/abc123.jpg", M3Images.sized(orig, 180));
-        assertEquals("https://image.tmdb.org/t/p/w342/abc123.jpg", M3Images.sized(orig, 344));
+        assertEquals("https://image.tmdb.org/t/p/w300/abc123.jpg", M3Images.sized(orig, 344));
         assertEquals("https://image.tmdb.org/t/p/w780/abc123.jpg", M3Images.sized(orig, 780));
+        assertEquals("https://image.tmdb.org/t/p/w1280/abc123.jpg", M3Images.sized(orig, 1040));
         assertEquals("https://image.tmdb.org/t/p/w1280/abc123.jpg", M3Images.sized(orig, 1280));
         assertEquals("https://image.tmdb.org/t/p/w1280/abc123.jpg", M3Images.sized(orig, 1920));
         assertEquals("https://image.tmdb.org/t/p/w1280/abc123.jpg", M3Images.sized(orig, 3840));
+        String mh = "https://images.metahub.space/background/medium/tt0460649/img";
+        assertEquals("https://images.metahub.space/background/small/tt0460649/img", M3Images.sized(mh, 344));
+        assertEquals("https://images.metahub.space/background/small/tt0460649/img", M3Images.sized(mh, 480));
+        assertEquals(mh, M3Images.sized(mh, 780));
+        assertEquals(mh, M3Images.sized(mh, 1040));
+        String liveMh = "https://live.metahub.space/background/medium/tt0460649/img";
+        assertEquals("https://live.metahub.space/background/small/tt0460649/img", M3Images.sized(liveMh, 480));
+        assertEquals(liveMh, M3Images.sized(liveMh, 780));
     }
 
     @Test
     public void urlMatcherHandlesTmdbSizesYoutubeFallbacksAndMemKeys() {
         String tmdbOrig = "https://image.tmdb.org/t/p/original/showBg.jpg";
+        String mhMed = "https://images.metahub.space/background/medium/tt0460649/img";
         String ytMax = "https://i.ytimg.com/vi/dQw4w9WgXcQ/maxresdefault.jpg";
         String logo = "https://images.metahub.space/logo/medium/tt0460649/img";
-        M3Images.UrlMatcher m = M3Images.UrlMatcher.of(Arrays.asList(tmdbOrig, ytMax, logo));
+        M3Images.UrlMatcher m = M3Images.UrlMatcher.of(Arrays.asList(tmdbOrig, mhMed, ytMax, logo));
 
         assertTrue(m.matchesUrl("https://image.tmdb.org/t/p/w342/showBg.jpg"));
         assertTrue(m.matchesUrl("https://image.tmdb.org/t/p/w1280/showBg.jpg"));
         assertFalse(m.matchesUrl("https://image.tmdb.org/t/p/w342/other.jpg"));
+
+        assertTrue(m.matchesUrl("https://images.metahub.space/background/small/tt0460649/img"));
+        assertTrue(m.matchesUrl("https://live.metahub.space/background/small/tt0460649/img"));
+        assertFalse(m.matchesUrl("https://images.metahub.space/background/small/tt9999999/img"));
 
         assertTrue(m.matchesUrl("https://i.ytimg.com/vi/dQw4w9WgXcQ/hq720.jpg"));
         assertTrue(m.matchesUrl("https://i.ytimg.com/vi_webp/dQw4w9WgXcQ/mqdefault.webp"));
@@ -168,6 +182,132 @@ public class M3ImagesCacheTest {
             // Periodic orphan sweep reclaims the remaining 2 old orphaned titles (>=330 KB)
             assertEquals(4, M3Images.sweepHttpOrphans(dir, Collections.emptySet(), now, grace));
             assertEquals(0L, M3Images.dirBytes(dir));
+        } finally {
+            deleteRecursive(dir);
+        }
+    }
+
+    @Test
+    public void sweepCinemetaDirCleansTempOrphansAndDisabledCatalogs() throws Exception {
+        File dir = Files.createTempDirectory("m3cinemeta").toFile();
+        try {
+            long now = 10_000_000_000L;
+            long old = now - 2L * 60 * 60 * 1000L;
+            File movies = new File(dir, "movie_top.json");
+            File series = new File(dir, "series_top.json");
+            File temp = new File(dir, "part12345.tmp");
+            File orphan = new File(dir, "stale_extra.json");
+            for (File f : new File[]{movies, series, temp, orphan}) {
+                try (FileOutputStream out = new FileOutputStream(f)) { out.write("{}".getBytes(StandardCharsets.UTF_8)); }
+                f.setLastModified(old);
+            }
+            // Suggestions enabled: keeps movie_top/series_top, deletes temp + orphan
+            assertEquals(2, M3Images.sweepCinemetaDir(dir, true, now));
+            assertTrue(movies.exists());
+            assertTrue(series.exists());
+            assertFalse(temp.exists());
+            assertFalse(orphan.exists());
+
+            // Suggestions disabled: reclaims movie_top + series_top too
+            assertEquals(2, M3Images.sweepCinemetaDir(dir, false, now));
+            assertEquals(0L, M3Images.dirBytes(dir));
+        } finally {
+            deleteRecursive(dir);
+        }
+    }
+
+    @Test
+    public void sweepUsesSizeAwareGracePurgesJsonAndTieredCapEvictsSmallBeforeLarge() throws Exception {
+        File dir = Files.createTempDirectory("m3tier").toFile();
+        try {
+            long now = 10_000_000_000L;
+            long thirtyMinAgo = now - 30L * 60 * 1000L;
+            long oneMinAgo = now - 60_000L;
+
+            // Large 200 KB orphan (30m old) -> collected by 15m large grace; small 18 KB orphan (30m old) -> kept by 6h grace
+            writeSizedEntry(dir, "big_orphan", "https://images.metahub.space/background/medium/tt1111111/img", 200 * 1024, thirtyMinAgo);
+            writeSizedEntry(dir, "small_recent", "https://image.tmdb.org/t/p/w342/small.jpg", 18 * 1024, thirtyMinAgo);
+            // Non-image JSON/weather leftovers + legacy Metahub logo PNGs in cache/http/ (even 1m old) -> purged immediately
+            writeSizedEntry(dir, "lang_leak", "https://raw.githubusercontent.com/SYNLiquify/m3-home/main/launcher/app/src/main/lang/es.json", 24 * 1024, oneMinAgo);
+            writeSizedEntry(dir, "wx_leak", "https://api.open-meteo.com/v1/forecast?latitude=1&longitude=2", 263, oneMinAgo);
+            writeSizedEntry(dir, "legacy_logo", "https://images.metahub.space/logo/medium/tt0460649/img", 190 * 1024, oneMinAgo);
+
+            int swept = M3Images.sweepHttpOrphans(dir, Collections.emptySet(), now, 6L * 60 * 60 * 1000L);
+            assertEquals(4, swept);
+            assertFalse(new File(dir, "big_orphan.0").exists());
+            assertFalse(new File(dir, "lang_leak.0").exists());
+            assertFalse(new File(dir, "wx_leak.0").exists());
+            assertFalse(new File(dir, "legacy_logo.0").exists());
+            assertTrue(new File(dir, "small_recent.0").exists());
+
+            // Tiered soft-cap: add a 150 KB background (older) + a 20 KB thumb (newer); cap at 160 KB must evict small thumbs first
+            writeSizedEntry(dir, "bg_keep", "https://live.metahub.space/background/medium/tt2222222/img", 150 * 1024, thirtyMinAgo - 60_000L);
+            writeSizedEntry(dir, "thumb2", "https://image.tmdb.org/t/p/w342/t2.jpg", 20 * 1024, oneMinAgo);
+            int trimmed = M3Images.enforceHttpTieredCap(dir, Collections.emptySet(), 160 * 1024);
+            assertEquals(2, trimmed);
+            assertTrue("Expensive background should survive while cheap thumbs are evicted", new File(dir, "bg_keep.0").exists());
+            assertFalse(new File(dir, "small_recent.0").exists());
+            assertFalse(new File(dir, "thumb2.0").exists());
+        } finally {
+            deleteRecursive(dir);
+        }
+    }
+
+    @Test
+    public void logoWebpCacheNormalizesMetahubHostsEvictsAndSweeps() throws Exception {
+        String imgMh = "https://images.metahub.space/logo/medium/tt0460649/img";
+        String liveMh = "https://live.metahub.space/logo/small/tt0460649/img";
+        assertEquals("logo_tt0460649.webp", M3Images.logoCacheFileName(imgMh));
+        assertEquals("logo_tt0460649.webp", M3Images.logoCacheFileName(liveMh));
+
+        File logoDir = Files.createTempDirectory("m3logos").toFile();
+        try {
+            long now = 10_000_000_000L;
+            long old = now - 7L * 60 * 60 * 1000L;
+            File activeLogo = new File(logoDir, "logo_tt0460649.webp");
+            File removedLogo = new File(logoDir, "logo_tt9999999.webp");
+            File orphanLogo = new File(logoDir, "logo_tt8888888.webp");
+            for (File f : new File[]{activeLogo, removedLogo, orphanLogo}) {
+                try (FileOutputStream out = new FileOutputStream(f)) { out.write(new byte[20 * 1024]); }
+                f.setLastModified(old);
+            }
+            // Direct eviction when CW/suggestion item is removed
+            assertEquals(1, M3Images.evictLogoFiles(logoDir,
+                    Collections.singleton("https://live.metahub.space/logo/medium/tt9999999/img")));
+            assertFalse(removedLogo.exists());
+            assertTrue(activeLogo.exists());
+
+            // Periodic sweep removes old unreferenced orphanLogo, keeps activeLogo
+            assertEquals(1, M3Images.sweepLogoDir(logoDir, Collections.singleton(imgMh), now, 6L * 60 * 60 * 1000L, 2L * 1024 * 1024));
+            assertFalse(orphanLogo.exists());
+            assertTrue(activeLogo.exists());
+        } finally {
+            deleteRecursive(logoDir);
+        }
+    }
+
+    @Test
+    public void evictOversizedBackdropsReplacesOldQualityFilesWithoutTouchingCards() throws Exception {
+        File dir = Files.createTempDirectory("m3qual").toFile();
+        try {
+            long now = 10_000_000_000L;
+            writeSizedEntry(dir, "mh_med", "https://images.metahub.space/background/medium/tt1/img", 400 * 1024, now);
+            writeSizedEntry(dir, "mh_sm", "https://images.metahub.space/background/small/tt1/img", 21 * 1024, now);
+            writeSizedEntry(dir, "tmdb_hi", "https://image.tmdb.org/t/p/w1280/a.jpg", 140 * 1024, now);
+            writeSizedEntry(dir, "tmdb_card", "https://image.tmdb.org/t/p/w300/a.jpg", 14 * 1024, now);
+
+            // Balanced (quality=1): drops w1280, keeps mh_med, mh_sm, tmdb_card
+            assertEquals(1, M3Images.evictOversizedBackdropsDisk(dir, 1));
+            assertFalse(new File(dir, "tmdb_hi.0").exists());
+            assertTrue(new File(dir, "mh_med.0").exists());
+            assertTrue(new File(dir, "mh_sm.0").exists());
+            assertTrue(new File(dir, "tmdb_card.0").exists());
+
+            // Data saver (quality=2): drops mh_med, keeps mh_sm and tmdb_card
+            assertEquals(1, M3Images.evictOversizedBackdropsDisk(dir, 2));
+            assertFalse(new File(dir, "mh_med.0").exists());
+            assertTrue(new File(dir, "mh_sm.0").exists());
+            assertTrue(new File(dir, "tmdb_card.0").exists());
         } finally {
             deleteRecursive(dir);
         }

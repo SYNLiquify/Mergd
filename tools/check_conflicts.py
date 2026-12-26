@@ -10,7 +10,7 @@ Checks:
   3. Duplicate resource keys in launcher/app/src/main/res/values/*.xml.
   4. Duplicate resource base filenames (same folder, differing extension) in res/.
   5. Conflicting applicationId / applicationIdSuffix / manifest package= declarations.
-  6. Orphaned res/ entries (drawable/layout/anim with zero R. or XML references).
+  6. Orphaned res/ entries (drawable/layout/anim/menu/raw/xml/color/font + unreferenced strings.xml keys + unexpected assets/).
   7. Dead Java classes (zero references from other Java files or manifests/XML).
 
 Exit codes:
@@ -146,12 +146,14 @@ def scan_orphaned_resources(root: Path) -> list[str]:
             except OSError:
                 continue
     corpus = "\n".join(corpus_parts)
-    for folder in ("drawable", "layout", "anim"):
+    for folder in ("drawable", "layout", "anim", "menu", "raw", "xml", "color", "font"):
         d = res_dir / folder
         if not d.is_dir():
             continue
         for f in sorted(d.iterdir()):
             if not f.is_file():
+                continue
+            if folder == "raw" and f.name == "keep.xml":
                 continue
             stem = f.stem
             # res/raw/keep.xml explicitly keeps banner_* for runtime lookup
@@ -159,6 +161,32 @@ def scan_orphaned_resources(root: Path) -> list[str]:
                 continue
             if not re.search(rf"\b{re.escape(stem)}\b", corpus):
                 findings.append(f"[ORPHAN-RES] {f.relative_to(root)}: no Java/XML reference")
+    # Unreferenced <string> entries in res/values/strings.xml
+    strings_xml = res_dir / "values" / "strings.xml"
+    if strings_xml.is_file():
+        non_values_parts = []
+        for p in src_root.rglob("*"):
+            if not p.is_file() or "test" in p.parts:
+                continue
+            if p.suffix.lower() in {".java", ".kt", ".xml"} and not any(part.startswith("values") for part in p.parts):
+                try:
+                    non_values_parts.append(p.read_text(encoding="utf-8", errors="ignore"))
+                except OSError:
+                    continue
+        non_values = "\n".join(non_values_parts)
+        for lineno, line in enumerate(strings_xml.read_text(encoding="utf-8", errors="ignore").splitlines(), 1):
+            m = re.search(r'<string\s+name="([^"]+)"', line)
+            if m and not re.search(rf"\b{re.escape(m.group(1))}\b", non_values):
+                findings.append(f"[ORPHAN-STRING] {strings_xml.relative_to(root)}:{lineno}: {m.group(1)}")
+    # Unexpected assets outside fonts/ and lang/
+    assets_dir = src_root / "main" / "assets"
+    if assets_dir.is_dir():
+        for f in sorted(assets_dir.rglob("*")):
+            if not f.is_file():
+                continue
+            rel_parts = f.relative_to(assets_dir).parts
+            if not rel_parts or rel_parts[0] not in {"fonts", "lang"}:
+                findings.append(f"[ORPHAN-ASSET] {f.relative_to(root)}: unexpected asset outside fonts/ or lang/")
     return findings
 
 

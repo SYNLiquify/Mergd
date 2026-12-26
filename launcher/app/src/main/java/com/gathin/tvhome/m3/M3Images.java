@@ -35,14 +35,21 @@ public final class M3Images {
 
     private static Handler mainHandler() { return AndroidRuntime.MAIN; }
     private static LruCache<String, Bitmap> mem() { return AndroidRuntime.MEM; }
-    private static final long HTTP_CACHE_BYTES = 16L * 1024 * 1024;
-    private static final long SWEEP_INTERVAL_MS = 12L * 60 * 60 * 1000L;
-    private static final long ORPHAN_GRACE_MS = 24L * 60 * 60 * 1000L;
+    private static final long HTTP_CACHE_BYTES = 12L * 1024 * 1024;
+    private static final long HTTP_SOFT_CAP_BYTES = 10L * 1024 * 1024;
+    private static final long HTTP_SWEEP_TRIGGER_BYTES = 10L * 1024 * 1024; // ~83% of 12 MB hard cap
+    private static final long LOGO_CACHE_BYTES = 2L * 1024 * 1024;
+    private static final long LARGE_ENTRY_BYTES = 100L * 1024;
+    private static final long SWEEP_INTERVAL_MS = 60L * 60 * 1000L;         // 1h normal cadence
+    private static final long HIGH_WATER_COOLDOWN_MS = 5L * 60 * 1000L;     // 5m cooldown when >=83% full
+    private static final long ORPHAN_GRACE_MS = 6L * 60 * 60 * 1000L;
+    private static final long LARGE_ORPHAN_GRACE_MS = 15L * 60 * 1000L;
     private static final long XP_STALE_MS = 7L * 24 * 60 * 60 * 1000L;
     private static final long TEMP_STALE_MS = 60L * 60 * 1000L;
     private static final String KEY_SWEEP_AT = "cache_sweep_at";
     private static final java.util.concurrent.ConcurrentHashMap<String, Object> IN_FLIGHT = new java.util.concurrent.ConcurrentHashMap<>();
     private static final java.util.regex.Pattern TMDB_PATH = java.util.regex.Pattern.compile("image\\.tmdb\\.org/t/p/[a-z0-9]+(/[^?#]+)");
+    private static final java.util.regex.Pattern METAHUB_PATH = java.util.regex.Pattern.compile("(?:images|live)\\.metahub\\.space/(background|logo|poster)/(?:small|medium|large)(/[^?#]+)");
     private static final java.util.regex.Pattern YT_ID = java.util.regex.Pattern.compile("^https?://i\\.ytimg\\.com/vi(?:_webp)?/([A-Za-z0-9_-]{6,20})/");
     private static Context app;
 
@@ -67,11 +74,6 @@ public final class M3Images {
         lastFullKey = null;
     }
 
-    /** Total bytes used by image and catalog caches on disk. */
-    public static long cacheBytes(Context c) {
-        return dirSize(c.getCacheDir());
-    }
-
     public static long dirBytes(File f) {
         return dirSize(f);
     }
@@ -83,6 +85,7 @@ public final class M3Images {
             if (hc != null) hc.delete();
         } catch (Exception ignored) { }
         deleteDir(new File(c.getCacheDir(), "http"));
+        deleteDir(new File(c.getCacheDir(), "logos"));
         init(c);
     }
 
@@ -113,6 +116,7 @@ public final class M3Images {
         Context appCtx = c.getApplicationContext();
         M3Work.run(M3Work.IMAGES, () -> {
             evictDiskUrls(new File(appCtx.getCacheDir(), "http"), matcher);
+            evictLogoFiles(new File(appCtx.getCacheDir(), "logos"), urls);
             HttpResponseCache hc = HttpResponseCache.getInstalled();
             if (hc != null) {
                 try { hc.flush(); } catch (Exception ignored) { }
@@ -152,8 +156,57 @@ public final class M3Images {
     }
 
     /**
-     * Bounded periodic safety-net sweep (runs off the main thread at most once per 12 hours):
-     * deletes orphaned HTTP thumbnails, stale Xperience catalog JSONs, and leftover temp/APK files.
+     * Evicts oversized backdrop entries from cache/http/ when the user lowers hero_quality
+     * ("replace, not accumulate"):
+     * - quality == 2 (Data saver): deletes cached Metahub /background/medium/ (~475 KB) and TMDB w1280/original.
+     * - quality == 1 (Balanced): deletes cached TMDB w1280/original.
+     * - quality == 0 (Sharp): clears in-memory hero cache so sharp backdrop loads cleanly (keeps small card thumbs).
+     */
+    public static void evictOversizedBackdrops(Context c, int quality) {
+        lastFull = null;
+        lastFullKey = null;
+        if (quality <= 0) return;
+        Context appCtx = c.getApplicationContext();
+        M3Work.run(M3Work.IMAGES, () -> {
+            evictOversizedBackdropsDisk(new File(appCtx.getCacheDir(), "http"), quality);
+            HttpResponseCache hc = HttpResponseCache.getInstalled();
+            if (hc != null) {
+                try { hc.flush(); } catch (Exception ignored) { }
+            }
+        });
+    }
+
+    /** Package-private for unit testing. */
+    static int evictOversizedBackdropsDisk(File httpDir, int quality) {
+        if (httpDir == null || quality <= 0) return 0;
+        File[] files = httpDir.listFiles();
+        if (files == null) return 0;
+        int deleted = 0;
+        for (File f : files) {
+            String name = f.getName();
+            if (!name.endsWith(".0")) continue;
+            String base = name.substring(0, name.length() - 2);
+            if (new File(httpDir, base + ".0.tmp").exists() || new File(httpDir, base + ".1.tmp").exists()) continue;
+            String line = readFirstLine(f);
+            String url = line == null ? null : line.trim();
+            if (url == null || IN_FLIGHT.containsKey(url)) continue;
+            boolean oversized = url.contains("/t/p/w1280/") || url.contains("/t/p/original/")
+                    || (quality >= 2 && (url.contains("images.metahub.space/background/medium/")
+                    || url.contains("live.metahub.space/background/medium/")));
+            if (oversized) {
+                if (f.delete()) deleted++;
+                //noinspection ResultOfMethodCallIgnored
+                new File(httpDir, base + ".1").delete();
+            }
+        }
+        return deleted;
+    }
+
+    /**
+     * Bounded startup & high-water orphan sweep (off the main thread):
+     * - Normal cadence: once per hour (SWEEP_INTERVAL_MS).
+     * - High-water trigger: if cache/http/ >= 10 MB (~83% of 12 MB cap), bypasses the 1h cadence
+     *   (subject only to a 5m cooldown) so the 15m large-orphan grace and cap cooperate instead of fighting.
      */
     public static void sweepIfDue(Context c) {
         Context appCtx = c.getApplicationContext();
@@ -162,7 +215,11 @@ public final class M3Images {
                 android.content.SharedPreferences prefs = appCtx.getSharedPreferences(M3Data.SUGGEST_PREFS, Context.MODE_PRIVATE);
                 long now = System.currentTimeMillis();
                 long last = prefs.getLong(KEY_SWEEP_AT, 0L);
-                if (last > 0 && Math.abs(now - last) < SWEEP_INTERVAL_MS) return;
+                long elapsed = last > 0 ? Math.abs(now - last) : Long.MAX_VALUE;
+                File cacheDir = appCtx.getCacheDir();
+                boolean highWater = cacheDir != null && dirSize(new File(cacheDir, "http")) >= HTTP_SWEEP_TRIGGER_BYTES;
+                long cooldown = highWater ? HIGH_WATER_COOLDOWN_MS : SWEEP_INTERVAL_MS;
+                if (elapsed < cooldown) return;
                 prefs.edit().putLong(KEY_SWEEP_AT, now).apply();
                 sweepOrphansNow(appCtx, now);
             } catch (Throwable ignored) { }
@@ -192,10 +249,15 @@ public final class M3Images {
                     }
                 }
             }
+            // 3b. Stale Cinemeta temp files (>1h), orphan files, and unused catalogs when suggestions are disabled
+            sweepCinemetaDir(new File(cacheDir, "cinemeta"), M3Data.opt(c, "hero_suggestions", true), now);
             // 4. Orphaned HTTP thumbnail cache files (only after HttpResponseCache is installed)
             if (HttpResponseCache.getInstalled() != null) {
+                File httpDir = new File(cacheDir, "http");
                 java.util.Set<String> active = M3Data.activeCachedUrls(c);
-                sweepHttpOrphans(new File(cacheDir, "http"), active, now, ORPHAN_GRACE_MS);
+                sweepHttpOrphans(httpDir, active, now, ORPHAN_GRACE_MS);
+                enforceHttpTieredCap(httpDir, active, HTTP_SOFT_CAP_BYTES);
+                sweepLogoDir(new File(cacheDir, "logos"), active, now, ORPHAN_GRACE_MS, LOGO_CACHE_BYTES);
             }
         }
         // 2. Orphaned .json.tmp language download files
@@ -214,26 +276,43 @@ public final class M3Images {
         }
     }
 
-    /** Deletes .0/.1 HTTP cache pairs not in activeUrls and older than maxAgeMs. Package-private for testing. */
+    /**
+     * Deletes unreferenced .0/.1 HTTP cache pairs using size-aware grace periods:
+     * - Non-image leftovers (.json, open-meteo weather, raw.githubusercontent.com): purged immediately (0 grace).
+     * - Large unreferenced entries (>=100 KB, e.g. 475 KB Metahub backgrounds): short grace (min(maxAgeMs, 15 min)).
+     * - Small unreferenced entries (<100 KB, e.g. 18 KB thumbnails): full maxAgeMs grace (6h).
+     */
     static int sweepHttpOrphans(File httpDir, java.util.Set<String> activeUrls, long nowMs, long maxAgeMs) {
         if (httpDir == null) return 0;
         File[] files = httpDir.listFiles();
         if (files == null) return 0;
         UrlMatcher active = UrlMatcher.of(activeUrls);
+        long largeGraceMs = Math.min(maxAgeMs, LARGE_ORPHAN_GRACE_MS);
         int deleted = 0;
         for (File f : files) {
             String name = f.getName();
             if (!name.endsWith(".0")) continue;
-            if (Math.abs(nowMs - f.lastModified()) < maxAgeMs) continue;
             String base = name.substring(0, name.length() - 2);
             File body = new File(httpDir, base + ".1");
-            if (body.exists() && Math.abs(nowMs - body.lastModified()) < maxAgeMs) continue;
             // Never touch an entry while DiskLruCache has a dirty .tmp write open for it
             if (new File(httpDir, base + ".0.tmp").exists() || new File(httpDir, base + ".1.tmp").exists()) continue;
             String line = readFirstLine(f);
             String url = line == null ? null : line.trim();
             if (url != null && IN_FLIGHT.containsKey(url)) continue;
-            if (url == null || !active.matchesUrl(url)) {
+            // Never delete the backdrop currently displayed in the hero
+            String fk = lastFullKey;
+            if (fk != null && url != null && UrlMatcher.of(java.util.Collections.singleton(url)).matchesCacheKey(fk)) continue;
+            // Purge non-image leftovers AND legacy Metahub logo PNGs in cache/http/ (logos now live in cache/logos/ WebP)
+            boolean legacyOrNonImage = url != null && (url.endsWith(".json")
+                    || url.contains("api.open-meteo.com")
+                    || url.contains("raw.githubusercontent.com/")
+                    || url.contains("metahub.space/logo/"));
+            if (!legacyOrNonImage) {
+                long grace = body.length() >= LARGE_ENTRY_BYTES ? largeGraceMs : maxAgeMs;
+                if (Math.abs(nowMs - f.lastModified()) < grace) continue;
+                if (body.exists() && Math.abs(nowMs - body.lastModified()) < grace) continue;
+            }
+            if (legacyOrNonImage || url == null || !active.matchesUrl(url)) {
                 if (f.delete()) deleted++;
                 //noinspection ResultOfMethodCallIgnored
                 body.delete();
@@ -242,10 +321,72 @@ public final class M3Images {
         return deleted;
     }
 
-    /** Matches raw URLs and RAM cache keys across TMDB size variants and YouTube thumbnail fallbacks. */
+    /**
+     * Size-tiered soft-cap eviction: when cache/http exceeds maxBytes, evicts cheap unreferenced thumbnails
+     * (<100 KB, oldest first) BEFORE expensive backgrounds (>=100 KB, oldest first) so large backdrops don't churn.
+     */
+    static int enforceHttpTieredCap(File httpDir, java.util.Set<String> activeUrls, long maxBytes) {
+        if (httpDir == null || maxBytes <= 0) return 0;
+        long total = dirSize(httpDir);
+        if (total <= maxBytes) return 0;
+        File[] files = httpDir.listFiles();
+        if (files == null) return 0;
+        UrlMatcher active = UrlMatcher.of(activeUrls);
+        java.util.List<File[]> candidates = new java.util.ArrayList<>();
+        for (File f : files) {
+            String name = f.getName();
+            if (!name.endsWith(".0")) continue;
+            String base = name.substring(0, name.length() - 2);
+            if (new File(httpDir, base + ".0.tmp").exists() || new File(httpDir, base + ".1.tmp").exists()) continue;
+            String line = readFirstLine(f);
+            String url = line == null ? null : line.trim();
+            if (url != null && (IN_FLIGHT.containsKey(url) || active.matchesUrl(url))) continue;
+            candidates.add(new File[]{f, new File(httpDir, base + ".1")});
+        }
+        // Tier 0: small thumbnails (<100 KB) first; Tier 1: large backgrounds (>=100 KB) second; LRU (oldest mtime) within tier
+        candidates.sort((a, b) -> {
+            int ta = a[1].length() < LARGE_ENTRY_BYTES ? 0 : 1;
+            int tb = b[1].length() < LARGE_ENTRY_BYTES ? 0 : 1;
+            if (ta != tb) return Integer.compare(ta, tb);
+            return Long.compare(a[0].lastModified(), b[0].lastModified());
+        });
+        int deleted = 0;
+        for (File[] pair : candidates) {
+            if (total <= maxBytes) break;
+            long bytes = pair[0].length() + pair[1].length();
+            if (pair[0].delete()) {
+                deleted++;
+                //noinspection ResultOfMethodCallIgnored
+                pair[1].delete();
+                total -= bytes;
+            }
+        }
+        return deleted;
+    }
+
+    /** Cleans cache/cinemeta/: deletes stale part* temps (>1h), unexpected orphans, and catalogs when suggestions are off. */
+    static int sweepCinemetaDir(File cinemetaDir, boolean suggestionsEnabled, long nowMs) {
+        if (cinemetaDir == null) return 0;
+        File[] files = cinemetaDir.listFiles();
+        if (files == null) return 0;
+        int deleted = 0;
+        for (File f : files) {
+            if (!f.isFile()) continue;
+            String n = f.getName();
+            long age = Math.abs(nowMs - f.lastModified());
+            boolean expected = "movie_top.json".equals(n) || "series_top.json".equals(n);
+            if (!suggestionsEnabled || (!expected && age > TEMP_STALE_MS) || (n.startsWith("part") && age > TEMP_STALE_MS)) {
+                if (f.delete()) deleted++;
+            }
+        }
+        return deleted;
+    }
+
+    /** Matches raw URLs and RAM cache keys across TMDB, Metahub size variants, and YouTube thumbnail fallbacks. */
     static final class UrlMatcher {
         private final java.util.Set<String> exact = new java.util.HashSet<>();
         private final java.util.Set<String> tmdbPaths = new java.util.HashSet<>();
+        private final java.util.Set<String> metahubPaths = new java.util.HashSet<>();
         private final java.util.Set<String> ytIds = new java.util.HashSet<>();
 
         static UrlMatcher of(java.util.Collection<String> urls) {
@@ -256,6 +397,8 @@ public final class M3Images {
                 m.exact.add(u);
                 String tp = tmdbPath(u);
                 if (tp != null) m.tmdbPaths.add(tp);
+                String mh = metahubPath(u);
+                if (mh != null) m.metahubPaths.add(mh);
                 String yt = ytId(u);
                 if (yt != null) m.ytIds.add(yt);
             }
@@ -267,6 +410,8 @@ public final class M3Images {
             if (exact.contains(url)) return true;
             String tp = tmdbPath(url);
             if (tp != null && tmdbPaths.contains(tp)) return true;
+            String mh = metahubPath(url);
+            if (mh != null && metahubPaths.contains(mh)) return true;
             String yt = ytId(url);
             return yt != null && ytIds.contains(yt);
         }
@@ -285,6 +430,11 @@ public final class M3Images {
         private static String tmdbPath(String url) {
             java.util.regex.Matcher m = TMDB_PATH.matcher(url);
             return m.find() ? m.group(1) : null;
+        }
+
+        private static String metahubPath(String url) {
+            java.util.regex.Matcher m = METAHUB_PATH.matcher(url);
+            return m.find() ? m.group(1) + m.group(2) : null;
         }
 
         private static String ytId(String url) {
@@ -318,11 +468,25 @@ public final class M3Images {
         });
     }
 
-    /** TMDB serves several widths; ask for the one that matches what we draw (capped at w1280 to avoid 2-5 MB originals). */
+    /**
+     * Picks the smallest CDN image size that matches the display canvas without visible loss,
+     * aligned with M3Home's 3-level hero_quality ("Backdrop quality") setting:
+     * - TMDB: w185 (<=200px), w300 (<=360px, 344x194 CW/landscape cards), w780 (<=800px, Balanced/Data saver hero),
+     *   w1280 (>800px, Sharp hero; never 2-5 MB originals).
+     * - Metahub (images.metahub.space & live.metahub.space): /background/small/ (480x270, ~21 KB) for <=500px
+     *   (all cards + Data saver hero) vs /background/medium/ (1920x1080, ~475 KB avg) for >500px (Balanced/Sharp hero).
+     */
     public static String sized(String url, int px) {
-        if (url == null || !url.contains("image.tmdb.org/t/p/")) return url;
-        String w = px <= 200 ? "w185" : px <= 360 ? "w342" : px <= 800 ? "w780" : "w1280";
-        return url.replaceFirst("/t/p/[a-z0-9]+/", "/t/p/" + w + "/");
+        if (url == null) return null;
+        if (url.contains("image.tmdb.org/t/p/")) {
+            String w = px <= 200 ? "w185" : px <= 360 ? "w300" : px <= 800 ? "w780" : "w1280";
+            return url.replaceFirst("/t/p/[a-z0-9]+/", "/t/p/" + w + "/");
+        }
+        if (px <= 500 && (url.contains("images.metahub.space/background/medium/")
+                || url.contains("live.metahub.space/background/medium/"))) {
+            return url.replace("/background/medium/", "/background/small/");
+        }
+        return url;
     }
 
     /** wanted is asked again when a thread gets to it: a card that has scrolled away needs no picture. */
@@ -442,8 +606,145 @@ public final class M3Images {
     private static final java.util.Set<String> NO_LOGO = java.util.concurrent.ConcurrentHashMap.newKeySet();
 
     /**
+     * Deterministic filename in cacheDir/logos/ for a logo URL.
+     * Metahub logos (images/live.metahub.space/logo/small|medium|large/<imdb>/img) share one canonical
+     * file "logo_<imdb>.webp" so host/size variants never duplicate on disk.
+     */
+    static String logoCacheFileName(String url) {
+        if (url == null || url.isEmpty()) return null;
+        String mh = UrlMatcher.metahubPath(url);
+        if (mh != null && mh.startsWith("logo/")) {
+            String rest = mh.substring("logo/".length());
+            int slash = rest.indexOf('/');
+            String id = slash > 0 ? rest.substring(0, slash) : rest;
+            String clean = id.replaceAll("[^A-Za-z0-9_-]", "");
+            if (!clean.isEmpty()) return "logo_" + clean + ".webp";
+        }
+        try {
+            java.security.MessageDigest md = java.security.MessageDigest.getInstance("SHA-256");
+            byte[] dig = md.digest(url.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            StringBuilder sb = new StringBuilder(28);
+            sb.append("u_");
+            for (int i = 0; i < 10; i++) sb.append(String.format(java.util.Locale.ROOT, "%02x", dig[i]));
+            sb.append(".webp");
+            return sb.toString();
+        } catch (Exception e) {
+            return "u_" + Integer.toHexString(url.hashCode()) + ".webp";
+        }
+    }
+
+    /** Deletes cached scaled WebP logos matching any URL in urls. Package-private for testing. */
+    static int evictLogoFiles(File logoDir, java.util.Collection<String> urls) {
+        if (logoDir == null || urls == null || urls.isEmpty()) return 0;
+        int deleted = 0;
+        for (String u : urls) {
+            String fn = logoCacheFileName(u);
+            if (fn == null) continue;
+            File f = new File(logoDir, fn);
+            if (f.isFile() && f.delete()) deleted++;
+        }
+        return deleted;
+    }
+
+    /** Sweeps stale/unreferenced scaled WebP logos and enforces the 2 MB LRU cap on cacheDir/logos/. */
+    static int sweepLogoDir(File logoDir, java.util.Set<String> activeUrls, long nowMs, long graceMs, long maxBytes) {
+        if (logoDir == null) return 0;
+        File[] files = logoDir.listFiles();
+        if (files == null) return 0;
+        java.util.Set<String> activeNames = new java.util.HashSet<>();
+        if (activeUrls != null) {
+            for (String u : activeUrls) {
+                String fn = logoCacheFileName(u);
+                if (fn != null) activeNames.add(fn);
+            }
+        }
+        int deleted = 0;
+        java.util.List<File> kept = new java.util.ArrayList<>();
+        long total = 0;
+        for (File f : files) {
+            if (!f.isFile()) continue;
+            String n = f.getName();
+            long age = Math.abs(nowMs - f.lastModified());
+            if (n.endsWith(".tmp") && age > TEMP_STALE_MS) {
+                if (f.delete()) deleted++;
+                continue;
+            }
+            if (!activeNames.contains(n) && age >= graceMs) {
+                if (f.delete()) deleted++;
+                continue;
+            }
+            kept.add(f);
+            total += f.length();
+        }
+        if (total > maxBytes) {
+            kept.sort((a, b) -> Long.compare(a.lastModified(), b.lastModified()));
+            for (File f : kept) {
+                if (total <= maxBytes) break;
+                if (activeNames.contains(f.getName())) continue;
+                long sz = f.length();
+                if (f.delete()) { deleted++; total -= sz; }
+            }
+        }
+        return deleted;
+    }
+
+    private static Bitmap readCachedLogo(String url) {
+        if (app == null) return null;
+        String fn = logoCacheFileName(url);
+        if (fn == null) return null;
+        File f = new File(new File(app.getCacheDir(), "logos"), fn);
+        if (!f.isFile()) return null;
+        try {
+            BitmapFactory.Options o = new BitmapFactory.Options();
+            o.inPreferredConfig = Bitmap.Config.ARGB_8888;
+            Bitmap b = BitmapFactory.decodeFile(f.getPath(), o);
+            if (b != null) //noinspection ResultOfMethodCallIgnored
+                f.setLastModified(System.currentTimeMillis());
+            return b;
+        } catch (Throwable ignored) {
+            return null;
+        }
+    }
+
+    @SuppressWarnings("deprecation")
+    private static void writeCachedLogo(String url, Bitmap b) {
+        if (app == null || b == null) return;
+        String fn = logoCacheFileName(url);
+        if (fn == null) return;
+        File dir = new File(app.getCacheDir(), "logos");
+        if (!dir.isDirectory() && !dir.mkdirs() && !dir.isDirectory()) return;
+        File target = new File(dir, fn);
+        File tmp = new File(dir, fn + ".tmp");
+        try {
+            Bitmap.CompressFormat fmt = android.os.Build.VERSION.SDK_INT >= 30
+                    ? Bitmap.CompressFormat.WEBP_LOSSY : Bitmap.CompressFormat.WEBP;
+            try (java.io.FileOutputStream out = new java.io.FileOutputStream(tmp)) {
+                b.compress(fmt, 90, out);
+            }
+            if (tmp.renameTo(target)) tmp = null;
+        } catch (Throwable ignored) {
+        } finally {
+            if (tmp != null) //noinspection ResultOfMethodCallIgnored
+                tmp.delete();
+        }
+    }
+
+    private static Bitmap fitWithin(Bitmap b, int maxW, int maxH) {
+        if (b == null || maxW <= 0 || maxH <= 0) return b;
+        int bw = b.getWidth(), bh = b.getHeight();
+        if (bw <= maxW && bh <= maxH) return b;
+        float s = Math.min((float) maxW / bw, (float) maxH / bh);
+        int nw = Math.max(1, Math.round(bw * s)), nh = Math.max(1, Math.round(bh * s));
+        Bitmap scaled = Bitmap.createScaledBitmap(b, nw, nh, true);
+        if (scaled != b) b.recycle();
+        return scaled;
+    }
+
+    /**
      * A title's logo for the hero, its empty margins trimmed so it lines up with the text. Null when there is
      * none, or when it is too dark to read on the card: the hero then writes the title.
+     * Cached locally as a downscaled WebP-with-alpha in cacheDir/logos/ (~15-25 KB vs ~194 KB raw PNG)
+     * and fetched bypassing HttpResponseCache so oversized PNGs never bloat cacheDir/http/.
      */
     static void heroLogo(String url, int w, int h, Consumer<Bitmap> done) {
         if (url == null || NO_LOGO.contains(url)) { done.accept(null); return; }
@@ -451,18 +752,22 @@ public final class M3Images {
         Bitmap hit = mem().get(key);
         if (hit != null) { done.accept(hit); return; }
         M3Work.run(M3Work.IMAGES, () -> {
-            Bitmap b = null;
-            try {
-                byte[] data = bytes(url);
-                if (data == null) NO_LOGO.add(url);
-                else {
-                    Bitmap decoded = decodeBytes(data, w, h, Bitmap.Config.ARGB_8888);
-                    b = trimmed(decoded);
-                    if (decoded != null && decoded != b) decoded.recycle();
-                    if (b == null || logoDark(b)) { NO_LOGO.add(url); b = null; }
+            Bitmap b = readCachedLogo(url);
+            if (b == null) {
+                try {
+                    byte[] data = bytesNoCache(url);
+                    if (data == null) NO_LOGO.add(url);
+                    else {
+                        Bitmap decoded = decodeBytes(data, w, h, Bitmap.Config.ARGB_8888);
+                        b = trimmed(decoded);
+                        if (decoded != null && decoded != b) decoded.recycle();
+                        b = fitWithin(b, w, h);
+                        if (b == null || logoDark(b)) { NO_LOGO.add(url); b = null; }
+                        else writeCachedLogo(url, b);
+                    }
+                } catch (Throwable t) {
+                    b = null;                         // no network just now: worth another try later
                 }
-            } catch (Throwable t) {
-                b = null;                             // no network just now: worth another try later
             }
             if (b != null) mem().put(key, b);
             Bitmap got = b;
@@ -553,8 +858,29 @@ public final class M3Images {
         }
     }
 
+    private static byte[] bytesNoCache(String url) throws Exception {
+        if (url == null) return null;
+        if (url.startsWith("http")) {
+            Object lock = IN_FLIGHT.computeIfAbsent(url, k -> new Object());
+            try {
+                synchronized (lock) {
+                    int[] status = new int[1];
+                    return http(url, status, false);
+                }
+            } finally {
+                IN_FLIGHT.remove(url, lock);
+            }
+        }
+        return bytes(url);
+    }
+
     private static byte[] http(String url, int[] status) throws Exception {
+        return http(url, status, true);
+    }
+
+    private static byte[] http(String url, int[] status, boolean useCache) throws Exception {
         HttpURLConnection c = (HttpURLConnection) new URL(url).openConnection();
+        if (!useCache) c.setUseCaches(false);
         c.setConnectTimeout(8000);
         c.setReadTimeout(12000);
         try {

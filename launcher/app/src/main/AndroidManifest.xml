@@ -34,6 +34,8 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <!-- M3E fork: Launcher settings > Check for updates hands a new M3 Home to Android's installer, which asks first. -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <!-- Android 13+/14: required so NotificationService does not suppress platform Toast messages. -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <!-- YaOS (Yandex TV OS): HDMI, AV and the tuner all play in com.yandex.tv.live, whose activities require
          this permission (protection level normal, so it is granted at install). Ignored on other TVs. -->
     <uses-permission android:name="yandex.tv.permission.ACCESS_TV_SOURCE" />

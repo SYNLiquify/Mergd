@@ -93,6 +93,8 @@ public class M3Home extends Activity {
     private boolean micShown;
     private int advanceMs = 10_000;
     private boolean fixedAccent, nowEnabled = true, relaunchHome, rlShowHero = true;
+    /** 0 = Sharp (full HD / w1280 / metahub medium), 1 = Balanced (780p / w780), 2 = Data saver (480p / metahub small). */
+    private int heroQuality = 0;
     private int rlDockCols = 4, rlGridCols = 5, rlGridRows = 0, rlDockSize = 1;
     private TextView rlGreeting, rlDate, rlDockTitle;
     private View rlDivider;
@@ -306,8 +308,21 @@ public class M3Home extends Activity {
         advanceMs = M3Data.optInt(this, "hero_advance", 10) * 1000;
         nowEnabled = M3Data.opt(this, "now_playing", true);
         logosOn = M3Data.opt(this, "hero_logos", true);
-        // Sharp: the hero art at screen pixels. Balanced: three quarters of that, quicker page turns.
-        K = M3Style.u(960) / 960f * (M3Data.opt(this, "hero_sharp", true) ? 1f : .75f);
+        // 0 Sharp: full resolution (TMDB w1280, metahub medium, 1080p bake).
+        // 1 Balanced: 780p decode (TMDB w780, 0.75x bake).
+        // 2 Data saver: 480p decode (TMDB w780, metahub small ~20 KB, 0.5x bake).
+        applyHeroQuality(readHeroQuality());
+    }
+
+    private int readHeroQuality() {
+        int hqDef = M3Data.opt(this, "hero_sharp", true) ? 0 : 1;
+        return Math.max(0, Math.min(2, M3Data.optInt(this, "hero_quality", hqDef)));
+    }
+
+    private void applyHeroQuality(int q) {
+        heroQuality = q;
+        float scale = heroQuality == 0 ? 1f : heroQuality == 1 ? .75f : .5f;
+        K = M3Style.u(960) / 960f * scale;
     }
 
     @Override
@@ -330,6 +345,13 @@ public class M3Home extends Activity {
         super.onResume();
         inFront = true;
         if (M3Data.settingsRev(this) != settingsRev || M3Assistant.showMic(this) != micShown) { recreate(); return; }   // back from Launcher settings
+        int nextHq = readHeroQuality();
+        if (nextHq != heroQuality) {
+            applyHeroQuality(nextHq);
+            M3Images.evictOversizedBackdrops(this, nextHq);
+            composedUrl = "\0";
+            loadBackdrop();
+        }
         // The general edition's first run: the setup wizard, once.
         if (getResources().getBoolean(R.bool.m3_setup_wizard) && !M3Data.setupDone(this)) {
             startActivity(new Intent(this, M3Setup.class));
@@ -350,6 +372,8 @@ public class M3Home extends Activity {
         main.removeCallbacks(heroAdvance);
         if (advanceMs > 0) main.postDelayed(heroAdvance, advanceMs);
         scheduleSuggestionRotation();
+        String pendingBanner = M3UpdateReceiver.consumePendingBanner(this);
+        if (pendingBanner != null) showUpdateBanner(pendingBanner);
         startNowPlaying();
         main.removeCallbacks(mediaTick);
         main.post(mediaTick);
@@ -836,6 +860,50 @@ public class M3Home extends Activity {
         wp.rightMargin = u(14);
         top.addView(weather, wp);
         paintWeather();
+    }
+
+    private View updateBanner;
+
+    /** Non-blocking, auto-dismissing in-app banner shown when Android 13+/14 suppresses platform Toasts. */
+    private void showUpdateBanner(String rawMsg) {
+        if (root == null) return;
+        if (updateBanner != null) {
+            root.removeView(updateBanner);
+            updateBanner = null;
+        }
+        LinearLayout pill = new LinearLayout(this);
+        pill.setOrientation(LinearLayout.HORIZONTAL);
+        pill.setGravity(Gravity.CENTER_VERTICAL);
+        pill.setFocusable(false);
+        pill.setClickable(false);
+        pill.setPadding(u(16), u(10), u(16), u(10));
+        GradientDrawable bg = M3Style.round(M3Style.withAlpha(M3Style.surfaceContainer, 0.96f), 99);
+        bg.setStroke(u(1.4f), M3Style.withAlpha(M3Style.primary, 0.85f));
+        pill.setBackground(bg);
+        pill.setElevation(u(12));
+        ImageView ic = new ImageView(this);
+        ic.setImageResource(R.drawable.m3_ic_info);
+        ic.setImageTintList(ColorStateList.valueOf(M3Style.primary));
+        pill.addView(ic, new LinearLayout.LayoutParams(u(16), u(16)));
+        TextView tv = text(12, M3Style.flex(700, 102));
+        tv.setText(M3Lang.t(rawMsg));
+        LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(-2, -2);
+        tlp.leftMargin = u(10);
+        pill.addView(tv, tlp);
+        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
+        lp.bottomMargin = u(28);
+        pill.setAlpha(0f);
+        pill.setTranslationY(u(12));
+        root.addView(pill, lp);
+        updateBanner = pill;
+        pill.animate().alpha(1f).translationY(0f).setDuration(240).start();
+        main.postDelayed(() -> {
+            if (updateBanner != pill) return;
+            pill.animate().alpha(0f).translationY(u(10)).setDuration(240).withEndAction(() -> {
+                if (root != null) root.removeView(pill);
+                if (updateBanner == pill) updateBanner = null;
+            }).start();
+        }, 3800);
     }
 
     private void paintUpdate() {
@@ -2504,8 +2572,14 @@ public class M3Home extends Activity {
             });
             return;
         }
-        // Full colour and full screen width: the backdrop fills the screen, so a smaller or 16-bit decode shows.
-        int aw = full ? u(960) : u(ART_W), ah = full ? u(540) : u(HERO_H);
+        // Map hero_quality directly into pixel widths consumed by M3Images.sized(url, aw) (single source of truth):
+        // 0 Sharp -> 1920/1040 (TMDB w1280, Metahub medium); 1 Balanced -> 780/640 (TMDB w780); 2 Data saver -> 480x270 (Metahub small ~20 KB).
+        int aw = heroQuality == 0 ? (full ? u(960) : u(ART_W))
+                : heroQuality == 1 ? (full ? Math.min(780, u(960)) : Math.min(640, u(ART_W)))
+                : Math.min(480, u(960));
+        int ah = heroQuality == 0 ? (full ? u(540) : u(HERO_H))
+                : heroQuality == 1 ? (full ? Math.min(439, u(540)) : Math.min(305, u(HERO_H)))
+                : Math.min(270, u(540));
         String alt = heroItem != null && url.equals(heroItem.backdrop) ? M3Images.sized(heroItem.backdropAlt, aw) : null;
         M3Images.loadFull(M3Images.sized(url, aw), alt, aw, ah, b -> {
             if (url.equals(backdropUrl)) compose(b, seeds);

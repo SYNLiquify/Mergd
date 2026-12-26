@@ -63,8 +63,6 @@ public final class PanelButtons {
 
     static String appPkg(String id) { return isApp(id) ? id.substring(APP_PREFIX.length()) : ""; }
 
-    static boolean dimmerOn(Context c) { return !hidden(c).contains(DIMMER_ID); }
-
     static boolean themedApps(Context c) { return M3Data.opt(c, THEMED_APPS, true); }
 
     /** Panel background opacity in percent: 100, 92, 80, 68, 55 (default 92). */
@@ -96,13 +94,6 @@ public final class PanelButtons {
             if (!cur.contains(aid)) cur.add(aid);
         }
         M3Data.setOpt(c, ORDER, android.text.TextUtils.join(",", cur));
-    }
-
-    static void addApp(Context c, String pkg) {
-        List<String> pkgs = apps(c);
-        if (pkgs.contains(pkg) || pkgs.size() >= MAX_APPS) return;
-        pkgs.add(pkg);
-        setApps(c, pkgs);
     }
 
     static void removeApp(Context c, String pkg) {

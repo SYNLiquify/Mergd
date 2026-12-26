@@ -155,6 +155,17 @@ final class M3Rows {
 
     static void setValue(View row, String value) { ((TextView) row.getTag()).setText(M3Lang.t(value)); }
 
+    /** Sets a row's value verbatim without passing user-typed/proper names through M3Lang.t(). */
+    static void setValueRaw(View row, String value) { ((TextView) row.getTag()).setText(value); }
+
+    /** Sets a row's title verbatim without passing user-typed/proper names through M3Lang.t(). */
+    static void setNameRaw(View row, String name) {
+        if (row instanceof LinearLayout && ((LinearLayout) row).getChildCount() > 1) {
+            View n = ((LinearLayout) row).getChildAt(1);
+            if (n instanceof TextView) ((TextView) n).setText(name);
+        }
+    }
+
     /** Rounds the rows for their places; done() does it too. */
     void round() {
         for (Runnable s : shapes) s.run();

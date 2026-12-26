@@ -82,6 +82,16 @@ public class M3Settings extends Activity {
             selectCategory(CAT_HOME, false);
             if (!navPills.isEmpty()) navPills.get(0).requestFocus();
         }
+        maybeAskNotificationPermission();
+    }
+
+    /** Lazily asks for POST_NOTIFICATIONS once when entering Settings on API 33+ so platform Toasts are not suppressed. */
+    private void maybeAskNotificationPermission() {
+        if (android.os.Build.VERSION.SDK_INT < 33) return;
+        if (checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED) return;
+        if (M3Data.opt(this, "notif_perm_asked", false)) return;
+        M3Data.setOpt(this, "notif_perm_asked", true);
+        requestPermissions(new String[]{android.Manifest.permission.POST_NOTIFICATIONS}, 52);
     }
 
     @Override
@@ -394,14 +404,24 @@ public class M3Settings extends Activity {
 
     /** A row that cycles through choices with OK, Left and Right. */
     private void choice(int icon, String name, String rowHelp, String[] labels, int current, java.util.function.IntConsumer save) {
+        choice(icon, name, rowHelp, labels, null, current, save);
+    }
+
+    /** Choice row where entries marked raw[i]==true (e.g. user-saved theme names) are rendered verbatim without M3Lang.t(). */
+    private void choice(int icon, String name, String rowHelp, String[] labels, boolean[] raw, int current, java.util.function.IntConsumer save) {
         int[] at = {Math.max(0, current)};
         View[] r = new View[1];
+        java.util.function.IntConsumer applyLabel = idx -> {
+            String lbl = raw != null && idx < raw.length && raw[idx] ? labels[idx] : M3Lang.t(labels[idx]);
+            M3Rows.setValueRaw(r[0], "\u2039  " + lbl + "  \u203a");
+        };
         java.util.function.IntConsumer step = d -> {
             at[0] = (at[0] + d + labels.length) % labels.length;
-            M3Rows.setValue(r[0], "\u2039  " + labels[at[0]] + "  \u203a");
+            applyLabel.accept(at[0]);
             save.accept(at[0]);
         };
-        r[0] = row(icon, name, "\u2039  " + labels[at[0]] + "  \u203a", rowHelp, () -> step.accept(1), step);
+        r[0] = row(icon, name, "", rowHelp, () -> step.accept(1), step);
+        applyLabel.accept(at[0]);
     }
 
     private void toggle(int icon, String name, String rowHelp, String key, boolean def) {
@@ -545,16 +565,26 @@ public class M3Settings extends Activity {
                     new String[]{"Full-screen backdrop", "Card"}, M3Data.opt(this, "hero_full", fullDef) ? 0 : 1,
                     i -> { M3Data.setOpt(this, "hero_full", i == 0); renderHomePreview(); });
         }
-        choice(R.drawable.m3_ic_play, "Backdrop quality", "Sharp draws at full resolution; Balanced is faster on slower TVs.",
-                new String[]{"Sharp", "Balanced"}, M3Data.opt(this, "hero_sharp", true) ? 0 : 1,
-                i -> M3Data.setOpt(this, "hero_sharp", i == 0));
+        int hqDef = M3Data.opt(this, "hero_sharp", true) ? 0 : 1;
+        int hq = Math.max(0, Math.min(2, M3Data.optInt(this, "hero_quality", hqDef)));
+        choice(R.drawable.m3_ic_play, "Backdrop quality", "Sharp uses full HD; Balanced uses 780p; Data saver fetches compact 480p backdrops to save storage.",
+                new String[]{"Sharp", "Balanced", "Data saver"}, hq, i -> {
+                    M3Data.setOpt(this, "hero_quality", i);
+                    M3Data.setOpt(this, "hero_sharp", i == 0);
+                    M3Images.evictOversizedBackdrops(this, i);
+                    renderHomePreview();
+                });
 
         section("Material 3 Theme");
         List<M3Style.SavedTheme> savedThemes = M3Style.savedThemes(this);
         int builtInCount = M3Style.THEMES.length - 1; // 0..8 (Dynamic + 8 presets); Custom is last
         String[] themeNames = new String[builtInCount + savedThemes.size() + 1];
+        boolean[] themeRaw = new boolean[themeNames.length];
         for (int i = 0; i < builtInCount; i++) themeNames[i] = M3Style.THEMES[i][0];
-        for (int i = 0; i < savedThemes.size(); i++) themeNames[builtInCount + i] = "\u2605 " + savedThemes.get(i).name;
+        for (int i = 0; i < savedThemes.size(); i++) {
+            themeNames[builtInCount + i] = "\u2605 " + savedThemes.get(i).name;
+            themeRaw[builtInCount + i] = true; // user-named custom theme: never translate
+        }
         themeNames[builtInCount + savedThemes.size()] = M3Style.THEMES[M3Style.THEME_CUSTOM][0];
 
         int themeIdx = Math.max(0, Math.min(M3Style.THEMES.length - 1, M3Data.optInt(this, M3Style.KEY_THEME, M3Style.THEME_DYNAMIC)));
@@ -571,7 +601,7 @@ public class M3Settings extends Activity {
             }
         }
         choice(R.drawable.m3_ic_tune, "Theme preset", "Curated multi-color Material 3 palettes, your saved custom themes (\u2605), or Dynamic from artwork.",
-                themeNames, selectedPresetIdx, i -> {
+                themeNames, themeRaw, selectedPresetIdx, i -> {
                     if (i < builtInCount) {
                         M3Data.setOpt(this, M3Style.KEY_THEME, i);
                         M3Data.setOpt(this, M3Style.KEY_SAVED_NAME, "");
@@ -676,10 +706,12 @@ public class M3Settings extends Activity {
                     M3Data.bumpSettings(this);
                 });
         section("Weather");
-        String wxLabel = !M3Weather.on(this) ? "Off"
-                : M3Weather.place(this).isEmpty() ? "Automatic (by IP)" : M3Weather.place(this);
-        row(R.drawable.m3_wx_partly, "Location", wxLabel,
+        boolean wxOff = !M3Weather.on(this);
+        String wxPlace = M3Weather.place(this);
+        View wxRow = row(R.drawable.m3_wx_partly, "Location",
+                wxOff ? "Off" : wxPlace.isEmpty() ? "Automatic (by IP)" : "",
                 "Search for a town or switch between automatic IP location and Off.", () -> showWeather(null), null);
+        if (!wxOff && !wxPlace.isEmpty()) M3Rows.setValueRaw(wxRow, wxPlace);
         choice(R.drawable.m3_ic_tune, "Units", "Temperature scale shown next to the clock and on the screensaver.",
                 new String[]{"Celsius (\u00b0C)", "Fahrenheit (\u00b0F)"}, M3Weather.fahrenheit(this) ? 1 : 0,
                 i -> M3Data.setOpt(this, "weather_f", i == 1));
@@ -997,7 +1029,8 @@ public class M3Settings extends Activity {
         // Compute exact per-category sizes off the main thread
         io.execute(() -> {
             long apk = new java.io.File(getPackageCodePath()).length();
-            long imgs = M3Images.dirBytes(new java.io.File(getCacheDir(), "http"));
+            long imgs = M3Images.dirBytes(new java.io.File(getCacheDir(), "http"))
+                + M3Images.dirBytes(new java.io.File(getCacheDir(), "logos"));
             long cats = M3Images.dirBytes(new java.io.File(getCacheDir(), "xp"))
                     + M3Images.dirBytes(new java.io.File(getCacheDir(), "cinemeta"));
             long dataAll = M3Images.dirBytes(getDataDir());
@@ -1657,7 +1690,7 @@ public class M3Settings extends Activity {
                     selectCategory(activeCat, false);
                     if (at >= 0) focusRow(at);
                 }
-                if (statusMsg != null && status != null) status.setText(M3Lang.t(statusMsg));
+                if (statusMsg != null && status != null) status.setText(statusMsg);
             } finally {
                 rebuilding = false;
             }
@@ -1681,12 +1714,12 @@ public class M3Settings extends Activity {
         row(R.drawable.m3_ic_font, "System default", cur.isEmpty() ? "\u2713" : null,
                 "Follows your TV's system language (when installed), else English.", () -> {
             M3Lang.setSavedTag(this, "");
-            refreshThemeLive(false, "Language set to System default.");
+            refreshThemeLive(false, M3Lang.t("Language set to System default."));
         }, null);
         row(R.drawable.m3_ic_font, "English", "en".equalsIgnoreCase(cur) ? "\u2713 Active" : "Built-in",
                 "Always built into the launcher.", () -> {
             M3Lang.setSavedTag(this, "en");
-            refreshThemeLive(false, "Language set to English.");
+            refreshThemeLive(false, M3Lang.t("Language set to English."));
         }, null);
         for (String[] entry : installedList) {
             String tag = entry[0], nativeName = entry[1];
@@ -1820,7 +1853,7 @@ public class M3Settings extends Activity {
                     M3Data.setOpt(this, M3Style.KEY_CUST_CHROMA, chPct >= 124 ? 3 : chPct >= 110 ? 2 : chPct >= 90 ? 1 : 0);
                     M3Data.setOpt(this, M3Style.KEY_CUST_TINT, tiPct >= 110 ? 2 : tiPct <= 50 ? 0 : 1);
                     M3Style.applySavedTheme(this);
-                    refreshThemeLive(true, M3Lang.t("Copied {0} into Custom theme.", th[0]));
+                    refreshThemeLive(true, M3Lang.t("Copied {0} into Custom theme.", M3Lang.t(th[0])));
                 });
         row(R.drawable.m3_ic_quick, "Randomize harmonious theme", "Generate",
                 "Creates a fresh balanced 3-color Material 3 Expressive palette automatically.", () -> {
@@ -1834,18 +1867,19 @@ public class M3Settings extends Activity {
             M3Data.setOpt(this, M3Style.KEY_CUST_T, -1);
             M3Data.setOpt(this, M3Style.KEY_CUST_HARMONY, harm);
             M3Style.applySavedTheme(this);
-            refreshThemeLive(true, "Generated a new harmonious Material 3 theme.");
+            refreshThemeLive(true, M3Lang.t("Generated a new harmonious Material 3 theme."));
         }, null);
 
         List<M3Style.SavedTheme> myThemes = M3Style.savedThemes(this);
         if (!myThemes.isEmpty()) {
             section("Saved Themes (" + myThemes.size() + ")");
             for (M3Style.SavedTheme st : myThemes) {
-                View r = row(R.drawable.m3_ic_tune, "\u2605 " + st.name, "Load  \u00b7  Hold OK: delete",
+                View r = row(R.drawable.m3_ic_tune, "", "Load  \u00b7  Hold OK: delete",
                         "OK loads \"" + st.name + "\" into the editor. Hold OK deletes it.", () -> {
                     M3Style.applyNamedTheme(this, st);
                     refreshThemeLive(true, M3Lang.t("Loaded \"{0}\".", st.name));
                 }, null);
+                M3Rows.setNameRaw(r, "\u2605 " + st.name); // user-typed custom theme name: never translate
                 r.setOnLongClickListener(v -> {
                     M3Style.deleteSavedTheme(this, st.name);
                     refreshThemeLive(true, M3Lang.t("Deleted theme \"{0}\".", st.name));
@@ -2506,10 +2540,14 @@ public class M3Settings extends Activity {
         if (found != null) {
             section("Pick your town");
             first = list.getChildCount();
-            for (M3Weather.Place p : found) row(0, p.name, p.where, null, () -> {
-                M3Weather.set(this, p);
-                showMain(mainFocus);
-            }, null);
+            for (M3Weather.Place p : found) {
+                View pr = row(0, "", "", null, () -> {
+                    M3Weather.set(this, p);
+                    showMain(mainFocus);
+                }, null);
+                M3Rows.setNameRaw(pr, p.name);
+                M3Rows.setValueRaw(pr, p.where);
+            }
         }
         section("Display");
         row(R.drawable.m3_wx_partly, "Automatic (by IP)", null, "Detects your city automatically using your public IP.", () -> {
