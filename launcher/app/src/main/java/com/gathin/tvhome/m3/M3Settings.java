@@ -476,10 +476,16 @@ public class M3Settings extends Activity {
     }
 
     private void showCatLook(boolean focusRight) {
-        clear(MAIN, "Look", "Live preview of Home's layout, font, accent colours, and app icon style.");
+        clear(MAIN, "Look", "Live preview of Home's layout, multi-color Material 3 theme, font, and icon style.");
         renderHomePreview();
 
-        section("Hero & Colours");
+        section("Home Layout");
+        boolean relaunch = M3Data.opt(this, "home_relaunch", false);
+        choice(R.drawable.m3_ic_tv, "Home screen layout", "M3 Expressive (tabbed For you / Movies / Shows / Live) or RELaunch (big clock header + dock + Continue watching + app grid).",
+                new String[]{"M3 Expressive", "RELaunch (Refreshed)"}, relaunch ? 1 : 0, i -> {
+                    M3Data.setOpt(this, "home_relaunch", i == 1);
+                    renderHomePreview();
+                });
         boolean fullDef = getResources().getBoolean(R.bool.m3_hero_full_bleed);
         choice(R.drawable.m3_ic_movie, "Top of Home", "Full-screen backdrop or rounded card.",
                 new String[]{"Full-screen backdrop", "Card"}, M3Data.opt(this, "hero_full", fullDef) ? 0 : 1,
@@ -487,19 +493,87 @@ public class M3Settings extends Activity {
         choice(R.drawable.m3_ic_play, "Backdrop quality", "Sharp draws at full resolution; Balanced is faster on slower TVs.",
                 new String[]{"Sharp", "Balanced"}, M3Data.opt(this, "hero_sharp", true) ? 0 : 1,
                 i -> M3Data.setOpt(this, "hero_sharp", i == 0));
-        String[] accentNames = new String[M3Data.ACCENTS.length];
-        int accentAt = 0, accent = M3Data.optInt(this, "accent", -1);
-        for (int i = 0; i < accentNames.length; i++) {
-            accentNames[i] = M3Data.ACCENTS[i][0];
-            if (Integer.parseInt(M3Data.ACCENTS[i][1]) == accent) accentAt = i;
-        }
-        choice(R.drawable.m3_ic_tune, "Colours", "From artwork: adapts dynamically. Or pick one fixed colour.",
-                accentNames, accentAt, i -> {
-                    int h = Integer.parseInt(M3Data.ACCENTS[i][1]);
-                    M3Data.setOpt(this, "accent", h);
-                    if (h >= 0) M3Style.seed(h);
+
+        section("Material 3 Theme");
+        String[] themeNames = new String[M3Style.THEMES.length];
+        for (int i = 0; i < M3Style.THEMES.length; i++) themeNames[i] = M3Style.THEMES[i][0];
+        int themeIdx = Math.max(0, Math.min(M3Style.THEMES.length - 1, M3Data.optInt(this, M3Style.KEY_THEME, M3Style.THEME_DYNAMIC)));
+        choice(R.drawable.m3_ic_tune, "Theme preset", "Curated multi-color Material 3 Expressive palettes (Primary + Secondary + Tertiary), or Dynamic from artwork.",
+                themeNames, themeIdx, i -> {
+                    M3Data.setOpt(this, M3Style.KEY_THEME, i);
+                    if (i == M3Style.THEME_DYNAMIC) M3Style.seed(M3Style.seedHue);
+                    else M3Style.applySavedTheme(this);
                     renderHomePreview();
+                    paintNavPills();
                 });
+
+        // Custom Material 3 Theme builder (Primary, Secondary, Tertiary, Vibrancy, Surface tint)
+        section("Custom Material Theme");
+        int curP = M3Data.optInt(this, M3Style.KEY_CUST_P, 268);
+        int pIdx = Math.max(0, Math.min(23, Math.round(curP / 15f) % 24));
+        choice(R.drawable.m3_ic_tune, "Primary color", "Main accent for active pills, focus highlights, and hero play button. Changing switches to Custom.",
+                M3Style.HUE_NAMES, pIdx, i -> {
+                    M3Data.setOpt(this, M3Style.KEY_THEME, M3Style.THEME_CUSTOM);
+                    M3Data.setOpt(this, M3Style.KEY_CUST_P, i * 15);
+                    M3Style.applySavedTheme(this);
+                    renderHomePreview();
+                    paintNavPills();
+                });
+
+        String[] optHues = new String[25];
+        optHues[0] = "Auto-harmonize";
+        System.arraycopy(M3Style.HUE_NAMES, 0, optHues, 1, 24);
+        int curS = M3Data.optInt(this, M3Style.KEY_CUST_S, -1);
+        int sIdx = curS < 0 ? 0 : Math.max(1, Math.min(24, (Math.round(curS / 15f) % 24) + 1));
+        choice(R.drawable.m3_ic_tune, "Secondary color", "Companion hue for containers, buttons, and subtle outlines.",
+                optHues, sIdx, i -> {
+                    M3Data.setOpt(this, M3Style.KEY_THEME, M3Style.THEME_CUSTOM);
+                    M3Data.setOpt(this, M3Style.KEY_CUST_S, i == 0 ? -1 : (i - 1) * 15);
+                    M3Style.applySavedTheme(this);
+                    renderHomePreview();
+                    paintNavPills();
+                });
+
+        int curT = M3Data.optInt(this, M3Style.KEY_CUST_T, -1);
+        int tIdx = curT < 0 ? 0 : Math.max(1, Math.min(24, (Math.round(curT / 15f) % 24) + 1));
+        choice(R.drawable.m3_ic_tune, "Tertiary accent", "Pop accent color for badges, media cards, and highlights.",
+                optHues, tIdx, i -> {
+                    M3Data.setOpt(this, M3Style.KEY_THEME, M3Style.THEME_CUSTOM);
+                    M3Data.setOpt(this, M3Style.KEY_CUST_T, i == 0 ? -1 : (i - 1) * 15);
+                    M3Style.applySavedTheme(this);
+                    renderHomePreview();
+                    paintNavPills();
+                });
+
+        int chIdx = Math.max(0, Math.min(3, M3Data.optInt(this, M3Style.KEY_CUST_CHROMA, 2)));
+        choice(R.drawable.m3_ic_tune, "Color vibrancy", "How bold and saturated the Material 3 palette feels.",
+                new String[]{"Muted", "Balanced", "Vibrant", "Expressive"}, chIdx, i -> {
+                    M3Data.setOpt(this, M3Style.KEY_THEME, M3Style.THEME_CUSTOM);
+                    M3Data.setOpt(this, M3Style.KEY_CUST_CHROMA, i);
+                    M3Style.applySavedTheme(this);
+                    renderHomePreview();
+                    paintNavPills();
+                });
+
+        int tiIdx = Math.max(0, Math.min(2, M3Data.optInt(this, M3Style.KEY_CUST_TINT, 1)));
+        choice(R.drawable.m3_ic_tune, "Surface tint", "How much of your theme color blends into dark cards and backgrounds.",
+                new String[]{"Neutral", "Tinted", "Rich"}, tiIdx, i -> {
+                    M3Data.setOpt(this, M3Style.KEY_THEME, M3Style.THEME_CUSTOM);
+                    M3Data.setOpt(this, M3Style.KEY_CUST_TINT, i);
+                    M3Style.applySavedTheme(this);
+                    renderHomePreview();
+                    paintNavPills();
+                });
+
+        boolean[] pb = {M3Data.opt(this, "pure_black", false)};
+        M3Switch pbSw = new M3Switch(this, pb[0]);
+        row(R.drawable.m3_ic_tune, "Pure black background", null, pbSw, "True OLED black behind rows instead of a tinted dark surface.", () -> {
+            pb[0] = !pb[0]; M3Data.setOpt(this, "pure_black", pb[0]); pbSw.set(pb[0]);
+            M3Style.applySavedTheme(this);
+            renderHomePreview();
+        }, null);
+
+        section("Typography & Artwork");
         String[] fonts = new String[M3Font.ALL.length];
         for (int i = 0; i < fonts.length; i++) fonts[i] = M3Font.ALL[i][0];
         choice(R.drawable.m3_ic_font, "Font", M3Font.ALL[M3Style.font()][2] + " Updates live.",
@@ -515,11 +589,6 @@ public class M3Settings extends Activity {
                         scroll.post(() -> scroll.scrollTo(0, y));
                     });
                 });
-        boolean[] pb = {M3Data.opt(this, "pure_black", false)};
-        M3Switch pbSw = new M3Switch(this, pb[0]);
-        row(R.drawable.m3_ic_tune, "Pure black background", null, pbSw, "True black behind rows instead of a tinted dark surface.", () -> {
-            pb[0] = !pb[0]; M3Data.setOpt(this, "pure_black", pb[0]); pbSw.set(pb[0]); renderHomePreview();
-        }, null);
         toggle(R.drawable.m3_ic_movie, "Title logos", "Show transparent title logos in the hero when available.", "hero_logos", true);
         toggle(R.drawable.m3_ic_movie, "Show artwork", "Use the show's own artwork for Continue watching.", "show_art", true);
 
@@ -1053,16 +1122,21 @@ public class M3Settings extends Activity {
         }
 
         View toFocus = null;
-        for (int i = 0; i < miniTiles.size(); i += 2) {
+        int idx = 0, rowIdx = 0;
+        while (idx < miniTiles.size()) {
             LinearLayout r = new LinearLayout(this);
             r.setClipChildren(false);
-            View leftTile = miniTiles.get(i);
+            View leftTile = miniTiles.get(idx);
+            String leftId = (String) leftTile.getTag();
+            boolean leftWide = PanelButtons.isWide(this, leftId);
             leftTile.setId(View.generateViewId());
-            if (focusTag != null && focusTag.equals(leftTile.getTag())) toFocus = leftTile;
+            if (focusTag != null && focusTag.equals(leftId)) toFocus = leftTile;
             LinearLayout.LayoutParams lp0 = new LinearLayout.LayoutParams(0, u(38), 1);
             r.addView(leftTile, lp0);
-            if (i + 1 < miniTiles.size()) {
-                View rightTile = miniTiles.get(i + 1);
+            boolean pair = !leftWide && (idx + 1 < miniTiles.size())
+                    && !PanelButtons.isWide(this, (String) miniTiles.get(idx + 1).getTag());
+            if (pair) {
+                View rightTile = miniTiles.get(idx + 1);
                 rightTile.setId(View.generateViewId());
                 if (focusTag != null && focusTag.equals(rightTile.getTag())) toFocus = rightTile;
                 rightTile.setNextFocusLeftId(leftTile.getId());
@@ -1070,8 +1144,12 @@ public class M3Settings extends Activity {
                 LinearLayout.LayoutParams lp1 = new LinearLayout.LayoutParams(0, u(38), 1);
                 lp1.leftMargin = u(7);
                 r.addView(rightTile, lp1);
+                idx += 2;
+            } else {
+                idx += 1;
             }
-            card.addView(r, miniLp(i == 0 ? 8 : 6));
+            card.addView(r, miniLp(rowIdx == 0 ? 8 : 6));
+            rowIdx++;
         }
 
         // Footer pills
@@ -1114,6 +1192,15 @@ public class M3Settings extends Activity {
                 lockRightPaneFocus();
                 status.setText("Moving " + label + " \u2014 use arrows, OK or Back to place.");
             }), qsChipLp(true));
+            if (PanelButtons.isSlider(id)) {
+                boolean isW = PanelButtons.isWide(this, id);
+                qsActionsBar.addView(qsActionChip(isW ? "Compact" : "Maximize", () -> {
+                    PanelButtons.setWide(this, id, !isW);
+                    renderQuickPreview(id);
+                    lockRightPaneFocus();
+                    status.setText(label + (!isW ? " maximized (full-width)." : " set to compact tile size."));
+                }), qsChipLp(true));
+            }
             qsActionsBar.addView(qsActionChip("Done", () -> {
                 qsSelectedId = null;
                 qsMovingId = null;
@@ -1370,11 +1457,15 @@ public class M3Settings extends Activity {
         previewSlot.removeAllViews();
         previewSlot.setVisibility(View.VISIBLE);
 
+        LinearLayout wrap = new LinearLayout(this);
+        wrap.setOrientation(LinearLayout.VERTICAL);
+
         int pw = u(360), ph = u(202);
         boolean pureBlack = M3Data.opt(this, "pure_black", false);
         boolean fullHero = M3Data.opt(this, "hero_full", getResources().getBoolean(R.bool.m3_hero_full_bleed));
         boolean circles = M3Data.opt(this, "circle_apps", false);
         boolean showCw = M3Data.opt(this, "row_continue", true);
+        boolean relaunch = M3Data.opt(this, "home_relaunch", false);
 
         FrameLayout box = new FrameLayout(this);
         android.graphics.drawable.GradientDrawable bg = M3Style.round(pureBlack ? 0xFF000000 : M3Style.surface, 18);
@@ -1382,54 +1473,97 @@ public class M3Settings extends Activity {
         box.setBackground(bg);
         box.setClipToOutline(true);
 
-        // Mini hero backdrop
+        // Mini hero backdrop using multi-color Primary + Tertiary gradient
         View hero = new View(this);
         android.graphics.drawable.GradientDrawable hg = new android.graphics.drawable.GradientDrawable(
                 android.graphics.drawable.GradientDrawable.Orientation.TL_BR,
-                new int[]{M3Style.withAlpha(M3Style.primary, .42f), M3Style.withAlpha(M3Style.tertiaryContainer, .25f), 0x00000000});
-        if (!fullHero) hg.setCornerRadius(u(10));
+                new int[]{M3Style.withAlpha(M3Style.primary, .42f), M3Style.withAlpha(M3Style.tertiary, .28f), 0x00000000});
+        if (!fullHero && !relaunch) hg.setCornerRadius(u(10));
         hero.setBackground(hg);
-        FrameLayout.LayoutParams hp = new FrameLayout.LayoutParams(fullHero ? -1 : pw - u(20), u(82), Gravity.TOP | Gravity.CENTER_HORIZONTAL);
-        if (!fullHero) hp.topMargin = u(16);
+        FrameLayout.LayoutParams hp = new FrameLayout.LayoutParams(fullHero || relaunch ? -1 : pw - u(20), u(88), Gravity.TOP | Gravity.CENTER_HORIZONTAL);
+        if (!fullHero && !relaunch) hp.topMargin = u(16);
         box.addView(hero, hp);
 
-        // Top mini tabs + clock
-        LinearLayout top = new LinearLayout(this);
-        top.setGravity(Gravity.CENTER_VERTICAL);
-        TextView tabPill = text(7, M3Style.flex(700, 100), M3Style.onPrimary);
-        tabPill.setText("For you");
-        tabPill.setPadding(u(7), u(2), u(7), u(2));
-        tabPill.setBackground(M3Style.round(M3Style.primary, 99));
-        top.addView(tabPill);
-        View spacer = new View(this);
-        top.addView(spacer, new LinearLayout.LayoutParams(0, 1, 1));
-        TextView wxClk = text(7.5f, M3Style.flex(700, 100), M3Style.onSurface);
-        String wx = M3Weather.label(this);
-        wxClk.setText((wx != null ? wx + "  " : "") + android.text.format.DateFormat.getTimeFormat(this).format(new java.util.Date()));
-        top.addView(wxClk);
-        FrameLayout.LayoutParams tp = new FrameLayout.LayoutParams(-1, -2, Gravity.TOP);
-        tp.setMargins(u(12), u(8), u(12), 0);
-        box.addView(top, tp);
+        if (relaunch) {
+            // RELaunch-style big clock + date/weather header on left, M3 pills on right
+            LinearLayout top = new LinearLayout(this);
+            top.setGravity(Gravity.CENTER_VERTICAL);
+            LinearLayout clkCol = new LinearLayout(this);
+            clkCol.setOrientation(LinearLayout.VERTICAL);
+            TextView gr = text(5.5f, M3Style.flex(600, 100), M3Style.onSurfaceVar);
+            gr.setText("GOOD EVENING");
+            clkCol.addView(gr);
+            TextView bigClk = text(16, M3Style.flex(850, 110), M3Style.onSurface);
+            bigClk.setText(android.text.format.DateFormat.getTimeFormat(this).format(new java.util.Date()));
+            clkCol.addView(bigClk);
+            top.addView(clkCol);
+            top.addView(new View(this), new LinearLayout.LayoutParams(0, 1, 1));
+            TextView setPill = text(6.5f, M3Style.flex(700, 100), M3Style.onSecondaryContainer);
+            setPill.setText("Settings");
+            setPill.setPadding(u(7), u(3), u(7), u(3));
+            setPill.setBackground(M3Style.round(M3Style.secondaryContainer, 99));
+            top.addView(setPill);
+            FrameLayout.LayoutParams tp = new FrameLayout.LayoutParams(-1, -2, Gravity.TOP);
+            tp.setMargins(u(14), u(10), u(14), 0);
+            box.addView(top, tp);
 
-        // Hero title sample in active font
-        TextView sampleTitle = text(13, M3Style.flex(900, 120), M3Style.onSurface);
-        sampleTitle.setText("Featured Title");
-        FrameLayout.LayoutParams stp = new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.START);
-        stp.setMargins(u(14), u(38), 0, 0);
-        box.addView(sampleTitle, stp);
+            // Dock band
+            LinearLayout dock = new LinearLayout(this);
+            dock.setPadding(u(6), u(5), u(6), u(5));
+            dock.setBackground(M3Style.round(M3Style.withAlpha(M3Style.surfaceContainer, .85f), 10));
+            for (int i = 0; i < 5; i++) {
+                View a = new View(this);
+                a.setBackground(M3Style.round(i == 0 ? M3Style.primary : M3Style.surfaceHighest, circles ? 99 : 6));
+                LinearLayout.LayoutParams ap = new LinearLayout.LayoutParams(0, u(22), 1);
+                if (i > 0) ap.leftMargin = u(5);
+                dock.addView(a, ap);
+            }
+            FrameLayout.LayoutParams dp = new FrameLayout.LayoutParams(-1, -2, Gravity.TOP);
+            dp.setMargins(u(14), u(68), u(14), 0);
+            box.addView(dock, dp);
+        } else {
+            // M3 Expressive top tabs + clock
+            LinearLayout top = new LinearLayout(this);
+            top.setGravity(Gravity.CENTER_VERTICAL);
+            TextView tabPill = text(7, M3Style.flex(700, 100), M3Style.onPrimary);
+            tabPill.setText("For you");
+            tabPill.setPadding(u(7), u(2), u(7), u(2));
+            tabPill.setBackground(M3Style.round(M3Style.primary, 99));
+            top.addView(tabPill);
+            TextView badge = text(6.5f, M3Style.flex(700, 100), M3Style.tertiaryContainer);
+            badge.setText("Movies");
+            badge.setPadding(u(6), u(2), u(6), u(2));
+            badge.setBackground(M3Style.round(M3Style.tertiary, 99));
+            LinearLayout.LayoutParams bp2 = new LinearLayout.LayoutParams(-2, -2);
+            bp2.leftMargin = u(5);
+            top.addView(badge, bp2);
+            top.addView(new View(this), new LinearLayout.LayoutParams(0, 1, 1));
+            TextView wxClk = text(7.5f, M3Style.flex(700, 100), M3Style.onSurface);
+            String wx = M3Weather.label(this);
+            wxClk.setText((wx != null ? wx + "  " : "") + android.text.format.DateFormat.getTimeFormat(this).format(new java.util.Date()));
+            top.addView(wxClk);
+            FrameLayout.LayoutParams tp = new FrameLayout.LayoutParams(-1, -2, Gravity.TOP);
+            tp.setMargins(u(12), u(8), u(12), 0);
+            box.addView(top, tp);
 
-        // Mini apps row
-        LinearLayout appsRow = new LinearLayout(this);
-        for (int i = 0; i < 5; i++) {
-            View a = new View(this);
-            a.setBackground(M3Style.round(i == 0 ? M3Style.primary : M3Style.surfaceHighest, circles ? 99 : 6));
-            LinearLayout.LayoutParams ap = new LinearLayout.LayoutParams(circles ? u(22) : u(44), circles ? u(22) : u(24));
-            if (i > 0) ap.leftMargin = u(6);
-            appsRow.addView(a, ap);
+            TextView sampleTitle = text(13, M3Style.flex(900, 120), M3Style.onSurface);
+            sampleTitle.setText("Featured Title");
+            FrameLayout.LayoutParams stp = new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.START);
+            stp.setMargins(u(14), u(38), 0, 0);
+            box.addView(sampleTitle, stp);
+
+            LinearLayout appsRow = new LinearLayout(this);
+            for (int i = 0; i < 5; i++) {
+                View a = new View(this);
+                a.setBackground(M3Style.round(i == 0 ? M3Style.primary : M3Style.surfaceHighest, circles ? 99 : 6));
+                LinearLayout.LayoutParams ap = new LinearLayout.LayoutParams(circles ? u(22) : u(44), circles ? u(22) : u(24));
+                if (i > 0) ap.leftMargin = u(6);
+                appsRow.addView(a, ap);
+            }
+            FrameLayout.LayoutParams arp = new FrameLayout.LayoutParams(-1, -2, Gravity.TOP);
+            arp.setMargins(u(14), u(76), u(14), 0);
+            box.addView(appsRow, arp);
         }
-        FrameLayout.LayoutParams arp = new FrameLayout.LayoutParams(-1, -2, Gravity.TOP);
-        arp.setMargins(u(14), u(76), u(14), 0);
-        box.addView(appsRow, arp);
 
         // Mini Continue watching row
         if (showCw) {
@@ -1440,7 +1574,7 @@ public class M3Settings extends Activity {
                 if (i == 0) cg.setStroke(u(1.2f), M3Style.primary);
                 cCard.setBackground(cg);
                 View bar = new View(this);
-                bar.setBackground(M3Style.round(M3Style.primary, 99));
+                bar.setBackground(M3Style.round(i == 0 ? M3Style.primary : M3Style.tertiary, 99));
                 FrameLayout.LayoutParams bp = new FrameLayout.LayoutParams(u(34), u(2.5f), Gravity.BOTTOM | Gravity.START);
                 bp.setMargins(u(5), 0, 0, u(4));
                 cCard.addView(bar, bp);
@@ -1452,8 +1586,30 @@ public class M3Settings extends Activity {
             cwp.setMargins(u(14), 0, u(14), u(10));
             box.addView(cwRow, cwp);
         }
+        wrap.addView(box, new LinearLayout.LayoutParams(pw, ph));
 
-        previewSlot.addView(box, new FrameLayout.LayoutParams(pw, ph));
+        // Live 4-color Material 3 palette swatch strip right under preview
+        LinearLayout swatches = new LinearLayout(this);
+        swatches.setOrientation(LinearLayout.HORIZONTAL);
+        String[] labels = {"Primary", "Secondary", "Tertiary", "Surface"};
+        int[] fills = {M3Style.primary, M3Style.secondaryContainer, M3Style.tertiary, M3Style.surfaceContainer};
+        int[] fgs = {M3Style.onPrimary, M3Style.onSecondaryContainer, M3Style.tertiaryContainer, M3Style.onSurface};
+        for (int i = 0; i < 4; i++) {
+            TextView sw = text(8.5f, M3Style.flex(700, 100), fgs[i]);
+            sw.setText(labels[i]);
+            sw.setGravity(Gravity.CENTER);
+            android.graphics.drawable.GradientDrawable sg = M3Style.round(fills[i], 99);
+            if (i == 3) sg.setStroke(u(1f), M3Style.outline);
+            sw.setBackground(sg);
+            LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(0, u(22), 1);
+            if (i > 0) slp.leftMargin = u(6);
+            swatches.addView(sw, slp);
+        }
+        LinearLayout.LayoutParams swp = new LinearLayout.LayoutParams(pw, -2);
+        swp.topMargin = u(8);
+        wrap.addView(swatches, swp);
+
+        previewSlot.addView(wrap, new FrameLayout.LayoutParams(-2, -2));
     }
 
 
@@ -1588,6 +1744,7 @@ public class M3Settings extends Activity {
             M3Data.setOpt(this, PanelButtons.ALPHA, 92);
             M3Data.setOpt(this, PanelButtons.OUTLINE, 1);
             M3Data.setOpt(this, PanelButtons.SHADOW, 2);
+            M3Data.setOpt(this, PanelButtons.WIDE, "");
             PanelButtons.setApps(this, new ArrayList<>());
             qsSelectedId = null;
             qsMovingId = null;

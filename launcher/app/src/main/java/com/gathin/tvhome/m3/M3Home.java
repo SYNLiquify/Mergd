@@ -92,7 +92,9 @@ public class M3Home extends Activity {
     /** The microphone is in the top bar; setup or the install script can change that too, so onResume looks again. */
     private boolean micShown;
     private int advanceMs = 10_000;
-    private boolean fixedAccent, nowEnabled = true;
+    private boolean fixedAccent, nowEnabled = true, relaunchHome;
+    private TextView rlGreeting, rlDate;
+    private View rlDivider;
     private FrameLayout content, heroCard;
     private final GradientDrawable heroBg = new GradientDrawable();
     /** The card colour heroBg shows or is easing towards, and the easing. */
@@ -228,7 +230,13 @@ public class M3Home extends Activity {
     };
     private final Runnable tick = new Runnable() {
         @Override public void run() {
-            clock.setText(DateFormat.getTimeInstance(DateFormat.SHORT).format(new Date()));
+            Date nowDate = new Date();
+            clock.setText(DateFormat.getTimeInstance(DateFormat.SHORT).format(nowDate));
+            if (relaunchHome && rlGreeting != null && rlDate != null) {
+                int hr = java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY);
+                rlGreeting.setText(hr < 12 ? "GOOD MORNING" : hr < 17 ? "GOOD AFTERNOON" : "GOOD EVENING");
+                rlDate.setText(android.text.format.DateFormat.format("EEE, MMM d", nowDate).toString().toUpperCase(Locale.getDefault()));
+            }
             // The weather by it, at most once an hour and only while Home is on screen.
             if (M3Weather.due(M3Home.this)) M3Work.run(M3Work.DATA, () -> {
                 M3Weather.refresh(getApplicationContext());
@@ -263,10 +271,10 @@ public class M3Home extends Activity {
     /** Launcher settings that shape the screen: read once per build of it. */
     private void readSettings() {
         settingsRev = M3Data.settingsRev(this);
+        relaunchHome = M3Data.opt(this, "home_relaunch", false);
         M3Style.pureBlack = M3Data.opt(this, "pure_black", false);
-        int accent = M3Data.optInt(this, "accent", -1);
-        fixedAccent = accent >= 0;
-        M3Style.seed(fixedAccent ? accent : M3Style.seedHue);
+        fixedAccent = M3Style.applySavedTheme(this);
+        if (!fixedAccent) M3Style.seed(M3Style.seedHue);
         windowColor.setColor(M3Style.surface);
         advanceMs = M3Data.optInt(this, "hero_advance", 10) * 1000;
         nowEnabled = M3Data.opt(this, "now_playing", true);
@@ -411,8 +419,11 @@ public class M3Home extends Activity {
             }
             return true;
         }
-        // Up from the hero goes to the tab you are on (by geometry it would be the Inputs button, right above).
-        if (keyCode == KeyEvent.KEYCODE_DPAD_UP && playBtn.isFocused() && tabViews.get(tab).requestFocus()) return true;
+        // Up from the hero goes to the tab you are on (or top bar in RELaunch mode).
+        if (keyCode == KeyEvent.KEYCODE_DPAD_UP && playBtn.isFocused()) {
+            if (relaunchHome && !iconButtons.isEmpty() && iconButtons.get(iconButtons.size() - 1).requestFocus()) return true;
+            if (!relaunchHome && tabViews.get(tab).requestFocus()) return true;
+        }
         // Up from the first row goes to the hero's button (by geometry it could reach the search button first).
         View f = getCurrentFocus();
         if (keyCode == KeyEvent.KEYCODE_DPAD_UP && f instanceof Card && rows.indexOf(((Card) f).row) == 0
@@ -421,6 +432,8 @@ public class M3Home extends Activity {
             // Home never closes. Back leaves a genre, then walks up to the tabs.
             if (genre != null) {
                 selectTab(tab, true);
+                scrollTop();
+            } else if (relaunchHome) {
                 scrollTop();
             } else if (!(getCurrentFocus() instanceof TabView)) {
                 scrollTop();
@@ -463,7 +476,7 @@ public class M3Home extends Activity {
         // The screen is the window's plain surface colour. Only the hero's artwork is a picture, with its scrim
         // and rounded corners baked in (see bake()): painting large pictures was most of a frame's GPU time.
         getWindow().setBackgroundDrawable(windowColor);
-        full = M3Data.opt(this, "hero_full", getResources().getBoolean(R.bool.m3_hero_full_bleed));
+        full = relaunchHome || M3Data.opt(this, "hero_full", getResources().getBoolean(R.bool.m3_hero_full_bleed));
         if (full) {                                   // behind the top bar and the rows; fades out past the apps row
             fullBg = new View(this);
             // Only the top FULL_H of the screen: below it the backdrop is the plain window colour anyway, and a
@@ -475,7 +488,7 @@ public class M3Home extends Activity {
         // past the first row. Clipped at the top so the hero slides out under the top bar, not over it.
         content = new FrameLayout(this);
         FrameLayout.LayoutParams cop = new FrameLayout.LayoutParams(-1, -1);
-        cop.topMargin = u(HERO_TOP);
+        cop.topMargin = u(relaunchHome ? 84 : HERO_TOP);
         root.addView(content, cop);
         // A plain rect clip: cheap. It starts just above the area, still below the tabs, so the ring round an app
         // being moved in a row without a title isn't cut off.
@@ -501,11 +514,11 @@ public class M3Home extends Activity {
         dlp.setMargins(0, 0, u(26), u(full ? 20 : 32));   // level with the button
         heroCard.addView(dots, dlp);
 
-        // Top bar: Inputs, tabs in a pill, search, then the clock, mic and settings.
+        // Top bar: M3 Expressive tabs OR RELaunch big clock + date/weather header with M3E pills.
         LinearLayout top = new LinearLayout(this);
         top.setGravity(Gravity.CENTER_VERTICAL);
         top.setClipChildren(false);
-        FrameLayout.LayoutParams tp = new FrameLayout.LayoutParams(-1, u(40));
+        FrameLayout.LayoutParams tp = new FrameLayout.LayoutParams(-1, u(relaunchHome ? 58 : 40));
         tp.setMargins(u(44), u(16), u(44), 0);
         root.addView(top, tp);
 
@@ -544,7 +557,6 @@ public class M3Home extends Activity {
         });
         boolean corner = !topLeft.equals(M3Data.TL_NONE);
         if (!corner) inputsBtn.setVisibility(View.GONE);
-        top.addView(inputsBtn, new LinearLayout.LayoutParams(u(40), u(40)));
 
         // Coming up from the content, focus lands on the current tab, never a neighbour (that would switch tabs).
         tabBar = new M3Motion.SlidingBar(this) {
@@ -559,9 +571,6 @@ public class M3Home extends Activity {
         tabBar.setPadding(u(4), u(4), u(4), u(4));
         tabBar.setClipChildren(false);
         tabBar.setClipToPadding(false);
-        LinearLayout.LayoutParams barLp = new LinearLayout.LayoutParams(-2, -1);
-        barLp.leftMargin = corner ? u(12) : 0;
-        top.addView(tabBar, barLp);
         for (int i = 0; i < TABS.length; i++) {
             TabView t = new TabView(this, i);
             tabViews.add(t);
@@ -569,18 +578,74 @@ public class M3Home extends Activity {
             if (i > 0) lp.leftMargin = u(2);
             tabBar.addView(t, lp);
         }
-        // Search sits by the tabs, as in the mockup; mic and settings by the clock.
-        addTopButton(top, R.drawable.m3_ic_search, this::openSearch);
-        top.addView(new View(this), new LinearLayout.LayoutParams(0, 1, 1));
-        clock = text(18, M3Style.flex(650, 75));
-        clock.setLetterSpacing(.02f);
-        LinearLayout.LayoutParams cp = new LinearLayout.LayoutParams(-2, -2);
-        cp.rightMargin = u(6);
-        addWeather(top);
-        top.addView(clock, cp);
-        micShown = M3Assistant.showMic(this);         // Launcher settings > Google Assistant
-        if (micShown) addTopButton(top, R.drawable.m3_ic_mic, () -> assist(false)).setContentDescription("Google Assistant");
-        addTopButton(top, R.drawable.m3_ic_settings, this::showSettingsMenu);
+
+        if (relaunchHome) {
+            // RELaunch signature left header: Greeting + big bold clock + divider + Date & Weather
+            LinearLayout leftCol = new LinearLayout(this);
+            leftCol.setOrientation(LinearLayout.VERTICAL);
+            rlGreeting = text(8.5f, M3Style.flex(650, 105));
+            rlGreeting.setLetterSpacing(.18f);
+            rlGreeting.setTextColor(M3Style.onSurfaceVar);
+            leftCol.addView(rlGreeting);
+
+            LinearLayout clkRow = new LinearLayout(this);
+            clkRow.setOrientation(LinearLayout.HORIZONTAL);
+            clkRow.setGravity(Gravity.CENTER_VERTICAL);
+            clock = text(30, M3Style.flex(850, 115));
+            clock.setLetterSpacing(-.03f);
+            clkRow.addView(clock);
+
+            rlDivider = new View(this);
+            rlDivider.setBackgroundColor(M3Style.withAlpha(M3Style.outline, .45f));
+            LinearLayout.LayoutParams dvp = new LinearLayout.LayoutParams(u(1), u(22));
+            dvp.setMargins(u(12), 0, u(12), 0);
+            clkRow.addView(rlDivider, dvp);
+
+            LinearLayout metaCol = new LinearLayout(this);
+            metaCol.setOrientation(LinearLayout.VERTICAL);
+            rlDate = text(9.5f, M3Style.flex(650, 102));
+            rlDate.setLetterSpacing(.10f);
+            rlDate.setTextColor(M3Style.onSurfaceVar);
+            metaCol.addView(rlDate);
+            LinearLayout wxRow = new LinearLayout(this);
+            wxRow.setGravity(Gravity.CENTER_VERTICAL);
+            addWeather(wxRow);
+            LinearLayout.LayoutParams wxp = new LinearLayout.LayoutParams(-2, -2);
+            wxp.topMargin = u(2);
+            metaCol.addView(wxRow, wxp);
+            clkRow.addView(metaCol);
+            leftCol.addView(clkRow);
+            top.addView(leftCol, new LinearLayout.LayoutParams(-2, -2));
+
+            top.addView(new View(this), new LinearLayout.LayoutParams(0, 1, 1));
+            if (corner) {
+                LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(u(38), u(38));
+                ilp.rightMargin = u(4);
+                top.addView(inputsBtn, ilp);
+            }
+            addTopButton(top, R.drawable.m3_ic_search, this::openSearch);
+            micShown = M3Assistant.showMic(this);
+            if (micShown) addTopButton(top, R.drawable.m3_ic_mic, () -> assist(false)).setContentDescription("Google Assistant");
+            addTopButton(top, R.drawable.m3_ic_settings, this::showSettingsMenu);
+            tabBar.setVisibility(View.GONE);
+        } else {
+            top.addView(inputsBtn, new LinearLayout.LayoutParams(u(40), u(40)));
+            LinearLayout.LayoutParams barLp = new LinearLayout.LayoutParams(-2, -1);
+            barLp.leftMargin = corner ? u(12) : 0;
+            top.addView(tabBar, barLp);
+            // Search sits by the tabs, as in the mockup; mic and settings by the clock.
+            addTopButton(top, R.drawable.m3_ic_search, this::openSearch);
+            top.addView(new View(this), new LinearLayout.LayoutParams(0, 1, 1));
+            clock = text(18, M3Style.flex(650, 75));
+            clock.setLetterSpacing(.02f);
+            LinearLayout.LayoutParams cp = new LinearLayout.LayoutParams(-2, -2);
+            cp.rightMargin = u(6);
+            addWeather(top);
+            top.addView(clock, cp);
+            micShown = M3Assistant.showMic(this);         // Launcher settings > Google Assistant
+            if (micShown) addTopButton(top, R.drawable.m3_ic_mic, () -> assist(false)).setContentDescription("Google Assistant");
+            addTopButton(top, R.drawable.m3_ic_settings, this::showSettingsMenu);
+        }
         // The top bar's ends are walls, like a row's: Right from settings and Left from Inputs stay put.
         View gear = iconButtons.get(iconButtons.size() - 1);
         gear.setId(View.generateViewId());
@@ -1199,6 +1264,9 @@ public class M3Home extends Activity {
         heroMeta.setTextColor(M3Style.onSurfaceVar);
         heroDesc.setTextColor(M3Style.onSurfaceVar);
         clock.setTextColor(M3Style.onSurface);
+        if (rlGreeting != null) rlGreeting.setTextColor(M3Style.onSurfaceVar);
+        if (rlDate != null) rlDate.setTextColor(M3Style.onSurfaceVar);
+        if (rlDivider != null) rlDivider.setBackgroundColor(M3Style.withAlpha(M3Style.outline, .45f));
         paintWeather();
         View f = getCurrentFocus();
         if (f instanceof Card) ((Card) f).paint(true);
@@ -1229,17 +1297,19 @@ public class M3Home extends Activity {
                 watchListRow = null;
                 heroPage = 0;
                 int look = M3Data.homeAppKind(this);
-                add(gen, "Your apps", look, () -> {
+                add(gen, relaunchHome ? "Pinned dock" : "Your apps", look, () -> {
                     List<String> installed = M3Data.appPackages(this), mine = M3Data.homeAppsOf(this, installed);
                     List<Item> all = M3Data.apps(this, look == M3Data.CIRCLE, mine), l = new ArrayList<>();
                     for (String pkg : mine)
                         for (Item it : all) if (pkg.equals(it.subtitle)) { l.add(it); break; }
-                    Item more = new Item();
-                    more.title = "All apps";
-                    more.meta = installed.size() + " apps";
-                    more.description = "Every app on this TV.";
-                    more.action = "apps";
-                    l.add(more);
+                    if (!relaunchHome) {
+                        Item more = new Item();
+                        more.title = "All apps";
+                        more.meta = installed.size() + " apps";
+                        more.description = "Every app on this TV.";
+                        more.action = "apps";
+                        l.add(more);
+                    }
                     return l;
                 }).note = "Hold OK to change";
                 if (row("row_continue")) {
@@ -1247,6 +1317,21 @@ public class M3Home extends Activity {
                     rows.add(watchListRow);
                 }
                 loadContinue(gen, false);
+                if (relaunchHome) {
+                    // RELaunch layout: Pinned dock -> Continue watching -> All apps 6-across grid!
+                    addMany(gen, "All apps", M3Data.GRID, () -> {
+                        List<Item> all = M3Data.apps(this);
+                        List<Row> out = new ArrayList<>();
+                        for (int i = 0; i < all.size(); i += 6) {
+                            Row r = new Row(i == 0 ? "All apps" : "", M3Data.GRID);
+                            if (i == 0) r.note = "Hold OK to move or pin to dock";
+                            r.items = new ArrayList<>(all.subList(i, Math.min(all.size(), i + 6)));
+                            out.add(r);
+                        }
+                        return out;
+                    });
+                    break;
+                }
                 if (xp) {                             // each can be hidden in Launcher settings
                     if (row("row_movies")) addTitles(gen, "For you · Movies", "movie", "recs_movies_for_you", 0).note = "Picked by Xperience";
                     if (row("row_shows")) addTitles(gen, "For you · Shows", "series", "recs_series_for_you", 0).note = "Picked by Xperience";
@@ -1941,7 +2026,12 @@ public class M3Home extends Activity {
     private void scrollTop() {
         snapTo(0);
         focusedRow = -1;
-        tabViews.get(tab).requestFocus();
+        if (relaunchHome) {
+            if (heroButtons.getVisibility() == View.VISIBLE) playBtn.requestFocus();
+            else if (!iconButtons.isEmpty()) iconButtons.get(iconButtons.size() - 1).requestFocus();
+        } else {
+            tabViews.get(tab).requestFocus();
+        }
     }
 
     /** Scrolls so row r starts exactly at the top of the list area (also undoes a scroll left half-way). */

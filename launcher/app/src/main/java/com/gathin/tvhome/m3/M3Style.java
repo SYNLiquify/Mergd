@@ -32,25 +32,93 @@ public final class M3Style {
     public static float unit = 2f;              // px per canvas unit, set from the screen width
     public static int u(float v) { return Math.round(v * unit); }
 
-    // Tonal palette (dark scheme). Replaced by seed(hue).
+    // Tonal palette (dark scheme). Replaced by seed(...) or applySavedTheme(c).
     public static int surface, surfaceContainer, surfaceHigh, surfaceHighest, onSurface, onSurfaceVar, outline;
     public static int primary, onPrimary, primaryContainer, onPrimaryContainer;
     public static int secondaryContainer, onSecondaryContainer, tertiary, tertiaryContainer;
-    public static float seedHue = 252f;
+    public static float seedHue = 268f;
     /** Launcher setting: the page behind everything is pure black instead of a dark tint of the artwork's hue. */
     public static boolean pureBlack;
 
-    static { seed(252f); }
+    public static final String KEY_THEME = "theme_id", KEY_CUST_P = "cust_primary_h",
+            KEY_CUST_S = "cust_secondary_h", KEY_CUST_T = "cust_tertiary_h",
+            KEY_CUST_CHROMA = "cust_chroma", KEY_CUST_TINT = "cust_tint";
+    public static final int THEME_DYNAMIC = 0, THEME_CUSTOM = 9;
+
+    /** Curated multi-color Material 3 Expressive themes: {name, primaryH, secondaryH, tertiaryH, chroma%, surfTint%}. */
+    public static final String[][] THEMES = {
+            {"Dynamic (From artwork)", "-1", "-1", "-1", "112", "100"},
+            {"Expressive Violet", "268", "230", "16", "116", "105"},
+            {"Oceanic Breeze", "178", "216", "38", "116", "105"},
+            {"Crimson Ember", "352", "320", "44", "115", "100"},
+            {"Emerald Forest", "148", "184", "276", "112", "100"},
+            {"Sunset Terracotta", "22", "348", "228", "115", "100"},
+            {"Cyber Pulse", "192", "234", "316", "126", "110"},
+            {"Rose Quartz", "336", "294", "36", "114", "100"},
+            {"Nordic Frost", "208", "242", "156", "108", "100"},
+            {"Custom Material theme", "-2", "-2", "-2", "115", "100"}
+    };
+
+    /** 24-step hue wheel for the Custom Material Theme builder. */
+    public static final String[] HUE_NAMES = {
+            "Red (0\u00b0)", "Vermilion (15\u00b0)", "Orange (30\u00b0)", "Amber (45\u00b0)",
+            "Gold (60\u00b0)", "Lime (75\u00b0)", "Chartreuse (90\u00b0)", "Leaf (105\u00b0)",
+            "Green (120\u00b0)", "Mint (135\u00b0)", "Emerald (150\u00b0)", "Jade (165\u00b0)",
+            "Teal (180\u00b0)", "Cyan (195\u00b0)", "Sky (210\u00b0)", "Cobalt (225\u00b0)",
+            "Indigo (240\u00b0)", "Royal (255\u00b0)", "Violet (270\u00b0)", "Purple (285\u00b0)",
+            "Orchid (300\u00b0)", "Magenta (315\u00b0)", "Rose (330\u00b0)", "Crimson (345\u00b0)"
+    };
+
+    static { seed(268f, 230f, 16f, 1.16f, 1.05f); }
 
     public static void init(Context c) {
         unit = c.getResources().getDisplayMetrics().widthPixels / 960f;
         assets = c.getApplicationContext().getAssets();
         setFont(M3Data.optInt(c, M3Font.KEY, 1));
+        pureBlack = M3Data.opt(c, "pure_black", false);
+        applySavedTheme(c);
     }
 
+    /** Applies the saved Material 3 theme; returns true when a fixed/custom theme is active (not artwork dynamic). */
+    public static boolean applySavedTheme(Context c) {
+        pureBlack = M3Data.opt(c, "pure_black", false);
+        int tid = M3Data.optInt(c, KEY_THEME, -99);
+        if (tid == -99) {
+            // Migrate legacy single-hue accent if set
+            int legacy = M3Data.optInt(c, "accent", -1);
+            if (legacy >= 0) {
+                seed(legacy);
+                return true;
+            }
+            tid = THEME_DYNAMIC;
+        }
+        tid = Math.max(0, Math.min(THEMES.length - 1, tid));
+        if (tid == THEME_DYNAMIC) return false;
+        if (tid == THEME_CUSTOM) {
+            float p = M3Data.optInt(c, KEY_CUST_P, 268);
+            int sRaw = M3Data.optInt(c, KEY_CUST_S, -1);
+            int tRaw = M3Data.optInt(c, KEY_CUST_T, -1);
+            float s = sRaw < 0 ? (p + 34f) % 360f : sRaw;
+            float t = tRaw < 0 ? (p + 132f) % 360f : tRaw;
+            int chIdx = M3Data.optInt(c, KEY_CUST_CHROMA, 2);
+            float chroma = chIdx == 0 ? 0.78f : chIdx == 1 ? 1.0f : chIdx == 3 ? 1.36f : 1.18f;
+            int tiIdx = M3Data.optInt(c, KEY_CUST_TINT, 1);
+            float tint = tiIdx == 0 ? 0.25f : tiIdx == 2 ? 1.65f : 1.0f;
+            seed(p, s, t, chroma, tint);
+            return true;
+        }
+        String[] th = THEMES[tid];
+        seed(Float.parseFloat(th[1]), Float.parseFloat(th[2]), Float.parseFloat(th[3]),
+                Float.parseFloat(th[4]) / 100f, Float.parseFloat(th[5]) / 100f);
+        return true;
+    }
+
+    private static float clamp(float v, float lo, float hi) { return Math.max(lo, Math.min(hi, v)); }
+
     private static int hsl(float h, float s, float l) {
+        float hh = ((h % 360f) + 360f) % 360f;
         float a = s * Math.min(l, 1 - l);
-        return Color.rgb(Math.round(255 * f(0, h, a, l)), Math.round(255 * f(8, h, a, l)), Math.round(255 * f(4, h, a, l)));
+        return Color.rgb(Math.round(255 * f(0, hh, a, l)), Math.round(255 * f(8, hh, a, l)), Math.round(255 * f(4, hh, a, l)));
     }
 
     private static float f(int n, float h, float a, float l) {
@@ -58,25 +126,31 @@ public final class M3Style {
         return l - a * Math.max(-1, Math.min(Math.min(k - 3, 9 - k), 1));
     }
 
-    /** Builds the whole dark tonal scheme from one hue, like M3 dynamic colour. */
+    /** Dynamic multi-color M3 Expressive palette seeded from one artwork hue with analogous secondary + triadic tertiary. */
     public static void seed(float h) {
-        seedHue = h;
-        float t = (h + 60) % 360;
-        primary = hsl(h, .90f, .82f);
-        onPrimary = hsl(h, .60f, .20f);
-        primaryContainer = hsl(h, .42f, .32f);
-        onPrimaryContainer = hsl(h, .90f, .92f);
-        secondaryContainer = hsl(h, .18f, .28f);
-        onSecondaryContainer = hsl(h, .55f, .92f);
-        tertiary = hsl(t, .90f, .80f);
-        tertiaryContainer = hsl(t, .50f, .30f);
-        surface = pureBlack ? Color.BLACK : hsl(h, .14f, .06f);
-        surfaceContainer = hsl(h, .12f, .105f);
-        surfaceHigh = hsl(h, .10f, .15f);
-        surfaceHighest = hsl(h, .09f, .20f);
-        onSurface = hsl(h, .20f, .92f);
-        onSurfaceVar = hsl(h, .10f, .78f);
-        outline = hsl(h, .06f, .58f);
+        seed(h, (h + 34f) % 360f, (h + 132f) % 360f, 1.12f, 1.0f);
+    }
+
+    /** Full multi-color Material 3 Expressive tonal scheme with distinct primary, secondary, tertiary, and surface tint. */
+    public static void seed(float p, float s, float t, float chroma, float surfTint) {
+        seedHue = ((p % 360f) + 360f) % 360f;
+        float c = clamp(chroma, 0.55f, 1.45f);
+        float st = clamp(surfTint, 0f, 2f);
+        primary = hsl(p, clamp(.86f * c, .35f, .98f), .80f);
+        onPrimary = hsl(p, clamp(.62f * c, .25f, .85f), .19f);
+        primaryContainer = hsl(p, clamp(.46f * c, .20f, .72f), .31f);
+        onPrimaryContainer = hsl(p, clamp(.88f * c, .40f, .96f), .92f);
+        secondaryContainer = hsl(s, clamp(.34f * c, .14f, .60f), .26f);
+        onSecondaryContainer = hsl(s, clamp(.72f * c, .30f, .94f), .92f);
+        tertiary = hsl(t, clamp(.88f * c, .35f, .98f), .78f);
+        tertiaryContainer = hsl(t, clamp(.52f * c, .22f, .76f), .29f);
+        surface = pureBlack ? Color.BLACK : hsl(p, clamp(.14f * st, 0f, .28f), .06f);
+        surfaceContainer = hsl(p, clamp(.13f * st, 0f, .26f), .105f);
+        surfaceHigh = hsl(s, clamp(.12f * st, 0f, .24f), .15f);
+        surfaceHighest = hsl(s, clamp(.11f * st, 0f, .22f), .20f);
+        onSurface = hsl(p, clamp(.18f * st, 0f, .32f), .93f);
+        onSurfaceVar = hsl(s, clamp(.14f * st, 0f, .28f), .78f);
+        outline = hsl(s, clamp(.12f * st, 0f, .26f), .56f);
     }
 
     /** Average hue of a picture, skipping near-grey pixels; -1 when the picture is too grey to seed from. */

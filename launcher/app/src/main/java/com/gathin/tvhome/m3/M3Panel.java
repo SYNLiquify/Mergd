@@ -76,6 +76,7 @@ public final class M3Panel extends Activity {
     private Volume volume;
     private Dimmer dimmer;
     private final List<View> gridItems = new ArrayList<>();
+    private final List<Boolean> gridWide = new ArrayList<>();
     private final List<Tile> tiles = new ArrayList<>();
     private View firstFooter;
     private int panelOutlineMode;
@@ -313,11 +314,15 @@ public final class M3Panel extends Activity {
         for (String id : PanelButtons.here(this)) {
             if (hidden.contains(id) || PanelButtons.needsHelper(id)) continue;
             if (PanelButtons.VOLUME.equals(id)) {
-                volume = new Volume(this);
+                boolean w = PanelButtons.isWide(this, id);
+                volume = new Volume(this, w);
                 gridItems.add(volume);
+                gridWide.add(w);
             } else if (PanelButtons.DIMMER_ID.equals(id)) {
-                dimmer = new Dimmer(this);
+                boolean w = PanelButtons.isWide(this, id);
+                dimmer = new Dimmer(this, w);
                 gridItems.add(dimmer);
+                gridWide.add(w);
             } else if (PanelButtons.isApp(id)) {
                 String pkg = PanelButtons.appPkg(id);
                 Intent launch = M3Data.launchIntent(this, pkg);
@@ -327,21 +332,30 @@ public final class M3Panel extends Activity {
                 t.setOnClickListener(v -> { open(launch); finish(); });
                 tiles.add(t);
                 gridItems.add(t);
+                gridWide.add(false);
             } else {
                 button(id);
             }
         }
 
         int tileH = 42;
-        for (int i = 0; i < gridItems.size(); i += 2) {
+        int i = 0, rowIdx = 0;
+        while (i < gridItems.size()) {
             LinearLayout row = new LinearLayout(this);
             row.setClipChildren(false);
-            for (int j = i; j < Math.min(i + 2, gridItems.size()); j++) {   // a last one on its own fills the row
+            boolean firstWide = gridWide.get(i);
+            boolean pair = !firstWide && (i + 1 < gridItems.size()) && !gridWide.get(i + 1);
+            row.addView(gridItems.get(i), new LinearLayout.LayoutParams(0, -1, 1));
+            if (pair) {
                 LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, -1, 1);
-                if (j > i) lp.leftMargin = u(6);
-                row.addView(gridItems.get(j), lp);
+                lp.leftMargin = u(6);
+                row.addView(gridItems.get(i + 1), lp);
+                i += 2;
+            } else {
+                i += 1;
             }
-            add(row, tileH, i == 0 ? 4 : 6);
+            add(row, tileH, rowIdx == 0 ? 4 : 6);
+            rowIdx++;
         }
     }
 
@@ -375,6 +389,7 @@ public final class M3Panel extends Activity {
         t.setOnClickListener(v -> { action.run(); t.refresh(true); });
         tiles.add(t);
         gridItems.add(t);
+        gridWide.add(false);
     }
 
     private void footer() {
@@ -773,6 +788,7 @@ public final class M3Panel extends Activity {
         private final Drawable loud = getDrawable(R.drawable.m3_ic_volume).mutate(),
                 mute = getDrawable(R.drawable.m3_ic_volume_off).mutate();
         private final PanelRing ring = new PanelRing(u(21));
+        private final boolean wide;
         private float shown = -1;
         private int level;
         private boolean muted, outside, external, follows;
@@ -780,8 +796,9 @@ public final class M3Panel extends Activity {
         private long pressedAt, changedAt;
         boolean adjusting;
 
-        Volume(Context c) {
+        Volume(Context c, boolean wide) {
             super(c);
+            this.wide = wide;
             setContentDescription("Volume");
             setAccessibilityLiveRegion(ACCESSIBILITY_LIVE_REGION_NONE);
             setFocusable(true);
@@ -791,10 +808,17 @@ public final class M3Panel extends Activity {
             setOnFocusChangeListener((v, has) -> {
                 if (!has && adjusting) adjusting = false;
                 updateRing(has);
-                M3Style.springScale(v, has ? 1.03f : 1f);
+                M3Style.springScale(v, has ? (wide ? 1.02f : 1.03f) : 1f);
                 invalidate();
             });
-            setOnClickListener(v -> setAdjusting(!adjusting));
+            setOnClickListener(v -> {
+                if (wide) {
+                    audio.adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_TOGGLE_MUTE, 0);
+                    refresh();
+                } else {
+                    setAdjusting(!adjusting);
+                }
+            });
             setOnLongClickListener(v -> {
                 audio.adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_TOGGLE_MUTE, 0);
                 refresh();
@@ -853,8 +877,8 @@ public final class M3Panel extends Activity {
         }
 
         @Override public boolean onKeyDown(int code, KeyEvent e) {
-            if (!adjusting) return super.onKeyDown(code, e);
-            if (code == KeyEvent.KEYCODE_DPAD_UP || code == KeyEvent.KEYCODE_DPAD_DOWN) {
+            if (!wide && !adjusting) return super.onKeyDown(code, e);
+            if (!wide && (code == KeyEvent.KEYCODE_DPAD_UP || code == KeyEvent.KEYCODE_DPAD_DOWN)) {
                 setAdjusting(false);
                 return super.onKeyDown(code, e);
             }
@@ -880,9 +904,10 @@ public final class M3Panel extends Activity {
             } else shown = level;
             float frac = outside ? 0.5f : Math.max(0f, Math.min(1f, shown / 100f));
             String val = muted ? "Muted" : outside ? "TV Audio" : level + "%";
+            boolean live = adjusting || (wide && isFocused());
             drawSliderTile(c, getWidth(), getHeight(), r, clip, p, muted ? mute : loud, "Volume",
-                    adjusting ? "\u2039 " + val + " \u203a" : val,
-                    frac, !muted, adjusting);
+                    live ? "\u2039 " + val + " \u203a" : val,
+                    frac, !muted, live);
         }
     }
 
@@ -896,13 +921,15 @@ public final class M3Panel extends Activity {
         private final Path clip = new Path();
         private final Drawable icon = getDrawable(R.drawable.m3_ic_brightness).mutate();
         private final PanelRing ring = new PanelRing(u(21));
+        private final boolean wide;
         private float shown = -1;
         private int level;
         private boolean available;
         boolean adjusting;
 
-        Dimmer(Context c) {
+        Dimmer(Context c, boolean wide) {
             super(c);
+            this.wide = wide;
             setContentDescription("Dim screen");
             setAccessibilityLiveRegion(ACCESSIBILITY_LIVE_REGION_NONE);
             setFocusable(true);
@@ -912,7 +939,7 @@ public final class M3Panel extends Activity {
             setOnFocusChangeListener((v, has) -> {
                 if (!has && adjusting) adjusting = false;
                 updateRing(has);
-                M3Style.springScale(v, has ? 1.03f : 1f);
+                M3Style.springScale(v, has ? (wide ? 1.02f : 1.03f) : 1f);
                 invalidate();
             });
             setOnClickListener(v -> {
@@ -920,7 +947,12 @@ public final class M3Panel extends Activity {
                     Toast.makeText(getContext(), "Enable M3 Home button accessibility service", Toast.LENGTH_SHORT).show();
                     return;
                 }
-                setAdjusting(!adjusting);
+                if (wide) {
+                    ScreenDim.toggle(getContext());
+                    refresh();
+                } else {
+                    setAdjusting(!adjusting);
+                }
             });
             setOnLongClickListener(v -> {
                 if (!ScreenDim.available()) return true;
@@ -951,8 +983,8 @@ public final class M3Panel extends Activity {
         }
 
         @Override public boolean onKeyDown(int code, KeyEvent e) {
-            if (!adjusting) return super.onKeyDown(code, e);
-            if (code == KeyEvent.KEYCODE_DPAD_UP || code == KeyEvent.KEYCODE_DPAD_DOWN) {
+            if (!wide && !adjusting) return super.onKeyDown(code, e);
+            if (!wide && (code == KeyEvent.KEYCODE_DPAD_UP || code == KeyEvent.KEYCODE_DPAD_DOWN)) {
                 setAdjusting(false);
                 return super.onKeyDown(code, e);
             }
@@ -974,9 +1006,10 @@ public final class M3Panel extends Activity {
             float frac = Math.max(0f, Math.min(1f, shown / (float) ScreenDim.MAX));
             boolean active = available && level > 0;
             String val = !available ? "Helper off" : level == 0 ? "Off" : level + "%";
+            boolean live = adjusting || (wide && isFocused());
             drawSliderTile(c, getWidth(), getHeight(), r, clip, p, icon, "Dimmer",
-                    adjusting ? "\u2039 " + val + " \u203a" : val,
-                    frac, active, adjusting);
+                    live ? "\u2039 " + val + " \u203a" : val,
+                    frac, active, live);
         }
     }
 

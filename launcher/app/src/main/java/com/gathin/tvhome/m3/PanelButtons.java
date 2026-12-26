@@ -19,7 +19,8 @@ import java.util.Set;
 public final class PanelButtons {
     static final String ON = "quick_panel", ORDER = "panel_order", HIDDEN = "panel_hidden",
             DIMMER = "quick_dimmer", APPS = "panel_apps", THEMED_APPS = "panel_themed_apps",
-            ALPHA = "panel_alpha", OUTLINE = "panel_outline", SHADOW = "panel_shadow";
+            ALPHA = "panel_alpha", OUTLINE = "panel_outline", SHADOW = "panel_shadow",
+            WIDE = "panel_wide";
     static final String APP_PREFIX = "app:";
     static final int MAX_APPS = 6;
     static final String VOLUME = "volume", DIMMER_ID = "dimmer",
@@ -38,6 +39,23 @@ public final class PanelButtons {
     static boolean on(Context c) { return M3Data.opt(c, ON, true); }
 
     static boolean isSlider(String id) { return VOLUME.equals(id) || DIMMER_ID.equals(id); }
+
+    static Set<String> wide(Context c) {
+        String saved = M3Data.optString(c, WIDE);
+        Set<String> out = new LinkedHashSet<>();
+        if (saved == null || saved.isEmpty()) return out;
+        for (String id : saved.split(",")) if (isSlider(id)) out.add(id);
+        return out;
+    }
+
+    static boolean isWide(Context c, String id) { return isSlider(id) && wide(c).contains(id); }
+
+    static void setWide(Context c, String id, boolean on) {
+        if (!isSlider(id)) return;
+        Set<String> w = wide(c);
+        if (on) w.add(id); else w.remove(id);
+        M3Data.setOpt(c, WIDE, android.text.TextUtils.join(",", w));
+    }
 
     static boolean isApp(String id) { return id != null && id.startsWith(APP_PREFIX) && id.length() > APP_PREFIX.length(); }
 
