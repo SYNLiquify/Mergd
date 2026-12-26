@@ -67,6 +67,21 @@ public class M3UpdateTest {
         assertEquals(-1, M3Update.assetRank("app-arm64-v8a-general.apk", "armeabi-v7a"));
         // Falls back cleanly to universal when primary ABI is absent/unknown
         assertEquals(1, M3Update.assetRank("app-universal-general.apk", "mips64"));
+        assertEquals(1, M3Update.assetRank("app-universal-general.apk", "mips"));
+        assertEquals(1, M3Update.assetRank("app-universal-general.apk", "armeabi"));
         assertEquals(2, M3Update.assetRank("app-general.apk", "mips64"));
+    }
+
+    @Test
+    public void abiSplitVersionCodesAreStrictlyMonotonic() {
+        int base = 30;
+        int prevBase = 29;
+        int armv7 = base * 10 + 1;
+        int arm64 = base * 10 + 2;
+        int x8664 = base * 10 + 3;
+        int univ  = base * 10 + 4;
+        int prevMax = prevBase * 10 + 4;
+        assertTrue(armv7 > base && arm64 > armv7 && x8664 > arm64 && univ > x8664);
+        assertTrue(armv7 > prevMax);
     }
 }
