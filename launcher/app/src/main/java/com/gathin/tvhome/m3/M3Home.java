@@ -512,9 +512,9 @@ public class M3Home extends Activity {
         heroCard.setClipChildren(false);
         heroBg.setCornerRadius(u(28));
         if (!full) heroCard.setBackground(heroBg);
-        int heroH = relaunchHome ? (rlShowHero ? 210 : 10) : HERO_H;
+        int heroH = relaunchHome ? (rlShowHero ? 236 : 10) : HERO_H;
         FrameLayout.LayoutParams hcp = new FrameLayout.LayoutParams(-1, u(heroH));
-        hcp.setMargins(u(48), 0, u(48), 0);
+        hcp.setMargins(u(48), u(relaunchHome ? 20 : 0), u(48), 0);
         content.addView(heroCard, hcp);
         if (relaunchHome && !rlShowHero) heroCard.setVisibility(View.GONE);
         bg = new View(this);
@@ -698,7 +698,7 @@ public class M3Home extends Activity {
         heroTitle.setAutoSizeTextTypeUniformWithConfiguration(u(relaunchHome ? 22 : 26), u(relaunchHome ? 34 : 46), 1, TypedValue.COMPLEX_UNIT_PX);
         // In the card the title takes the room the lines below it leave, and sits at its bottom: the button stays put at
         // the card's lower edge and the title, its details and the button always read as one block.
-        LinearLayout.LayoutParams htp = full ? new LinearLayout.LayoutParams(-1, u(relaunchHome ? 46 : 88))
+        LinearLayout.LayoutParams htp = full ? new LinearLayout.LayoutParams(-1, u(relaunchHome ? 76 : 88))
                 : new LinearLayout.LayoutParams(-1, 0, 1);
         htp.topMargin = u(2);
         FrameLayout titleBox = new FrameLayout(this);
@@ -2091,17 +2091,18 @@ public class M3Home extends Activity {
     // ------------------------------------------------------------------ focus and hero
 
     private int dockCardW() {
-        return (828 - (rlDockCols - 1) * 12) / rlDockCols;
+        // Dock container: 960 - 80 (40u margins) = 880u; inner width: 880 - 28 (14u padding) = 852u.
+        return (852 - (rlDockCols - 1) * 12) / rlDockCols;
     }
 
     private int dockCardH() {
-        return Math.min(110, Math.round(dockCardW() * 9f / 16f));
+        return Math.min(108, Math.round(dockCardW() * 9f / 16f));
     }
 
     private int rowsTopUnits() {
         if (!relaunchHome) return ROWS_TOP;
-        // content starts at y=82u (height 458u). Put the dock flush at the bottom so rows below stay off-screen.
-        return Math.max(210, 458 - (dockCardH() + 68));
+        // content starts at y=82u (height 458u). Put the dock flush near the bottom with clean breathing room.
+        return Math.max(220, 458 - (dockCardH() + 72));
     }
 
     private void syncRelaunchBelowDock(boolean showBelow) {
@@ -2412,9 +2413,10 @@ public class M3Home extends Activity {
                     paletteDirty = true;
                 }
                 int surface = M3Style.surface, card = M3Style.surfaceContainer;
+                boolean fullScreen = relaunchHome;
                 M3Work.run(M3Work.HERO, () -> {
                     if (gen != bgGen) return;
-                    Bitmap baked = full ? bakeFull(art, surface) : bake(art, card, surface);
+                    Bitmap baked = full ? bakeFull(art, surface, fullScreen) : bake(art, card, surface);
                     Runnable show = () -> {
                         if (gen != bgGen) return;
                         // Colours, picture and title change together.
@@ -2461,9 +2463,9 @@ public class M3Home extends Activity {
      * the window colour on the left behind the hero text, at the bottom behind the rows, and lightly at the top
      * behind the top bar. One opaque picture, like bake().
      */
-    private static Bitmap bakeFull(Bitmap art, int window) {
-        int w = 960, h = 540;                         // laid out for the whole screen, kept down to FULL_H
-        Bitmap out = Bitmap.createBitmap(Math.round(w * K), Math.round(FULL_H * K), Bitmap.Config.ARGB_8888);
+    private static Bitmap bakeFull(Bitmap art, int window, boolean fullScreen) {
+        int w = 960, h = 540, outH = fullScreen ? 540 : FULL_H;
+        Bitmap out = Bitmap.createBitmap(Math.round(w * K), Math.round(outH * K), Bitmap.Config.ARGB_8888);
         Canvas c = new Canvas(out);
         c.scale(K, K);
         c.drawColor(window);
@@ -2475,23 +2477,29 @@ public class M3Home extends Activity {
         c.drawBitmap(art, src, new android.graphics.RectF(0, 0, w, h), new Paint(Paint.FILTER_BITMAP_FLAG | Paint.ANTI_ALIAS_FLAG));
         Paint g = new Paint();
         android.graphics.Shader.TileMode clamp = android.graphics.Shader.TileMode.CLAMP;
-        // Dark behind the whole logo and text (they end at about .36), then a smootherstep out to nothing: bright
-        // show artwork stays clear of them, with no edge where the shade stops.
         int n = 16;
         int[] cols = new int[n + 1];
         float[] pos = new float[n + 1];
         for (int i = 0; i <= n; i++) {
             float t = i / (float) n;
-            cols[i] = M3Style.withAlpha(window, .95f * (1 - t * t * t * (t * (t * 6 - 15) + 10)));
-            pos[i] = .18f + t * .56f;
+            cols[i] = M3Style.withAlpha(window, (fullScreen ? .86f : .95f) * (1 - t * t * t * (t * (t * 6 - 15) + 10)));
+            pos[i] = (fullScreen ? .12f : .18f) + t * .56f;
         }
         g.setDither(true);
         g.setShader(new android.graphics.LinearGradient(0, 0, w, 0, cols, pos, clamp));
-        c.drawRect(0, 0, w, h, g);
-        g.setShader(new android.graphics.LinearGradient(0, h * .4f, 0, FULL_H, Color.TRANSPARENT, window, clamp));
-        c.drawRect(0, h * .4f, w, h, g);
-        g.setShader(new android.graphics.LinearGradient(0, 0, 0, h * .2f, M3Style.withAlpha(window, .6f), Color.TRANSPARENT, clamp));
-        c.drawRect(0, 0, w, h * .2f, g);
+        c.drawRect(0, 0, w, outH, g);
+        if (fullScreen) {
+            // Soft bottom vignette behind the frosted dock capsule so artwork stays lush without hurting contrast
+            g.setShader(new android.graphics.LinearGradient(0, h * .58f, 0, h, Color.TRANSPARENT, M3Style.withAlpha(window, .82f), clamp));
+            c.drawRect(0, h * .58f, w, h, g);
+            g.setShader(new android.graphics.LinearGradient(0, 0, 0, h * .22f, M3Style.withAlpha(window, .62f), Color.TRANSPARENT, clamp));
+            c.drawRect(0, 0, w, h * .22f, g);
+        } else {
+            g.setShader(new android.graphics.LinearGradient(0, h * .4f, 0, FULL_H, Color.TRANSPARENT, window, clamp));
+            c.drawRect(0, h * .4f, w, h, g);
+            g.setShader(new android.graphics.LinearGradient(0, 0, 0, h * .2f, M3Style.withAlpha(window, .6f), Color.TRANSPARENT, clamp));
+            c.drawRect(0, 0, w, h * .2f, g);
+        }
         return out;
     }
 
@@ -3533,15 +3541,19 @@ public class M3Home extends Activity {
                 String initialName = (r.items != null && !r.items.isEmpty() && r.items.get(0).title != null)
                         ? r.items.get(0).title : r.title;
                 h.title.setText(initialName);
-                h.title.setTextSize(TypedValue.COMPLEX_UNIT_PX, u(22));
-                h.title.setTypeface(M3Style.flex(500, 105));
+                h.title.setTextSize(TypedValue.COMPLEX_UNIT_PX, u(23));
+                h.title.setTypeface(M3Style.flex(600, 108));
+                h.title.setShadowLayer(u(6), 0, u(2), 0x88000000);
                 h.note.setVisibility(View.GONE);
                 ((View) h.title.getParent()).setVisibility(View.VISIBLE);
-                GradientDrawable dockBg = M3Style.round(M3Style.withAlpha(M3Style.surfaceContainer, 0.86f), 22);
-                dockBg.setStroke(u(1.2f), M3Style.withAlpha(M3Style.outline, 0.42f));
+                GradientDrawable dockBg = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+                        new int[]{M3Style.withAlpha(M3Style.surfaceContainer, 0.80f), M3Style.withAlpha(M3Style.surface, 0.90f)});
+                dockBg.setCornerRadius(u(24));
+                dockBg.setStroke(u(1.2f), M3Style.withAlpha(M3Style.onSurface, 0.18f));
                 h.cards.setBackground(dockBg);
+                h.cards.setElevation(u(16));
                 LinearLayout.LayoutParams clp = (LinearLayout.LayoutParams) h.cards.getLayoutParams();
-                clp.setMargins(u(36), u(6), u(36), u(14));
+                clp.setMargins(u(40), u(8), u(40), u(16));
                 h.cards.setLayoutParams(clp);
                 h.cards.setPadding(u(14), u(12), u(14), u(12));
             } else {
