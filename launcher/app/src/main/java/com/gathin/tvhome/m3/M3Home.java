@@ -93,8 +93,8 @@ public class M3Home extends Activity {
     private boolean micShown;
     private int advanceMs = 10_000;
     private boolean fixedAccent, nowEnabled = true, relaunchHome, rlShowHero = true;
-    private int rlDockCols = 5, rlGridCols = 5, rlGridRows = 0;
-    private TextView rlGreeting, rlDate;
+    private int rlDockCols = 4, rlGridCols = 5, rlGridRows = 0;
+    private TextView rlGreeting, rlDate, rlDockTitle;
     private View rlDivider;
     private FrameLayout content, heroCard;
     private final GradientDrawable heroBg = new GradientDrawable();
@@ -235,7 +235,7 @@ public class M3Home extends Activity {
             clock.setText(DateFormat.getTimeInstance(DateFormat.SHORT).format(nowDate));
             if (relaunchHome && rlGreeting != null && rlDate != null) {
                 int hr = java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY);
-                rlGreeting.setText(hr < 12 ? "GOOD MORNING" : hr < 17 ? "GOOD AFTERNOON" : "GOOD EVENING");
+                rlGreeting.setText(M3Lang.t(hr < 12 ? "GOOD MORNING" : hr < 17 ? "GOOD AFTERNOON" : "GOOD EVENING"));
                 rlDate.setText(android.text.format.DateFormat.format("EEE, MMM d", nowDate).toString().toUpperCase(Locale.getDefault()));
             }
             // The weather by it, at most once an hour and only while Home is on screen.
@@ -273,7 +273,7 @@ public class M3Home extends Activity {
     private void readSettings() {
         settingsRev = M3Data.settingsRev(this);
         relaunchHome = M3Data.opt(this, "home_relaunch", false);
-        rlDockCols = Math.max(4, Math.min(7, M3Data.optInt(this, "rl_dock_cols", 5)));
+        rlDockCols = Math.max(4, Math.min(7, M3Data.optInt(this, "rl_dock_cols", 4)));
         rlGridCols = Math.max(4, Math.min(6, M3Data.optInt(this, "rl_grid_cols", 5)));
         rlGridRows = Math.max(0, Math.min(4, M3Data.optInt(this, "rl_grid_rows", 0)));
         rlShowHero = M3Data.opt(this, "rl_hero", true);
@@ -429,6 +429,11 @@ public class M3Home extends Activity {
             if (relaunchHome && !iconButtons.isEmpty() && iconButtons.get(iconButtons.size() - 1).requestFocus()) return true;
             if (!relaunchHome && tabViews.get(tab).requestFocus()) return true;
         }
+        // Down from the hero Play button in RELaunch mode goes straight to the bottom dock.
+        if (relaunchHome && keyCode == KeyEvent.KEYCODE_DPAD_DOWN && playBtn.isFocused()) {
+            focusDock();
+            return true;
+        }
         // Up from the first row goes to the hero's button (by geometry it could reach the search button first).
         View f = getCurrentFocus();
         if (keyCode == KeyEvent.KEYCODE_DPAD_UP && f instanceof Card && rows.indexOf(((Card) f).row) == 0
@@ -484,16 +489,15 @@ public class M3Home extends Activity {
         full = relaunchHome || M3Data.opt(this, "hero_full", getResources().getBoolean(R.bool.m3_hero_full_bleed));
         if (full) {                                   // behind the top bar and the rows; fades out past the apps row
             fullBg = new View(this);
-            // Only the top FULL_H of the screen: below it the backdrop is the plain window colour anyway, and a
-            // smaller picture is what keeps the page-turn cross-fade (two pictures blended) inside a frame.
-            root.addView(fullBg, new FrameLayout.LayoutParams(-1, u(FULL_H)));
+            // In RELaunch mode, full-bleed artwork fills the entire screen behind the bottom dock too.
+            root.addView(fullBg, new FrameLayout.LayoutParams(-1, relaunchHome ? -1 : u(FULL_H)));
         }
 
         // Everything under the top bar: the hero card, and the rows, which slide up into its place once you move
         // past the first row. Clipped at the top so the hero slides out under the top bar, not over it.
         content = new FrameLayout(this);
         FrameLayout.LayoutParams cop = new FrameLayout.LayoutParams(-1, -1);
-        cop.topMargin = u(relaunchHome ? 84 : HERO_TOP);
+        cop.topMargin = u(relaunchHome ? 82 : HERO_TOP);
         root.addView(content, cop);
         // A plain rect clip: cheap. It starts just above the area, still below the tabs, so the ring round an app
         // being moved in a row without a title isn't cut off.
@@ -508,7 +512,7 @@ public class M3Home extends Activity {
         heroCard.setClipChildren(false);
         heroBg.setCornerRadius(u(28));
         if (!full) heroCard.setBackground(heroBg);
-        int heroH = relaunchHome ? (rlShowHero ? 168 : 10) : HERO_H;
+        int heroH = relaunchHome ? (rlShowHero ? 210 : 10) : HERO_H;
         FrameLayout.LayoutParams hcp = new FrameLayout.LayoutParams(-1, u(heroH));
         hcp.setMargins(u(48), 0, u(48), 0);
         content.addView(heroCard, hcp);
@@ -776,7 +780,7 @@ public class M3Home extends Activity {
         // Laid out under the hero (so focus moves between them the right way) and as tall as the whole content
         // area, so that sliding it up into the hero's place fills the screen.
         FrameLayout.LayoutParams rp = new FrameLayout.LayoutParams(-1, u(540 - HERO_TOP));
-        rp.topMargin = u(relaunchHome ? (rlShowHero ? 184 : 14) : ROWS_TOP);
+        rp.topMargin = u(rowsTopUnits());
         content.addView(rowsRv, rp);
 
         root.getViewTreeObserver().addOnGlobalFocusChangeListener(focusListener);
@@ -1305,11 +1309,14 @@ public class M3Home extends Activity {
                 watchListRow = null;
                 heroPage = 0;
                 int look = M3Data.homeAppKind(this);
-                add(gen, relaunchHome ? "Pinned dock" : "Your apps", look, () -> {
+                add(gen, relaunchHome ? "Apps" : "Your apps", look, () -> {
                     List<String> installed = M3Data.appPackages(this), mine = M3Data.homeAppsOf(this, installed);
                     List<Item> all = M3Data.apps(this, look == M3Data.CIRCLE, mine), l = new ArrayList<>();
-                    for (String pkg : mine)
+                    int limit = relaunchHome ? rlDockCols : mine.size();
+                    for (String pkg : mine) {
+                        if (l.size() >= limit) break;
                         for (Item it : all) if (pkg.equals(it.subtitle)) { l.add(it); break; }
+                    }
                     if (!relaunchHome) {
                         Item more = new Item();
                         more.title = "All apps";
@@ -1319,7 +1326,7 @@ public class M3Home extends Activity {
                         l.add(more);
                     }
                     return l;
-                }).note = "Hold OK to change";
+                }).note = relaunchHome ? null : "Hold OK to change";
                 if (row("row_continue")) {
                     watchListRow = new Row("Continue watching", M3Data.CONTINUE);
                     rows.add(watchListRow);
@@ -1718,7 +1725,8 @@ public class M3Home extends Activity {
         } else {
             r.items = items;
             rowsAdapter.notifyItemChanged(i);
-            if (heroItem == null || i == 0) maybeFirstHero();
+            if (!relaunchHome && (heroItem == null || i == 0)) maybeFirstHero();
+            if (relaunchHome && i == 0) rowsRv.post(this::focusDock);
         }
     }
 
@@ -2082,6 +2090,31 @@ public class M3Home extends Activity {
 
     // ------------------------------------------------------------------ focus and hero
 
+    private int dockCardW() {
+        return (828 - (rlDockCols - 1) * 12) / rlDockCols;
+    }
+
+    private int dockCardH() {
+        return Math.min(110, Math.round(dockCardW() * 9f / 16f));
+    }
+
+    private int rowsTopUnits() {
+        if (!relaunchHome) return ROWS_TOP;
+        // content starts at y=82u (height 458u). Put the dock flush at the bottom so rows below stay off-screen.
+        return Math.max(210, 458 - (dockCardH() + 68));
+    }
+
+    private void syncRelaunchBelowDock(boolean showBelow) {
+        if (!relaunchHome || rowsRv == null) return;
+        for (int i = 0; i < rowsRv.getChildCount(); i++) {
+            View child = rowsRv.getChildAt(i);
+            int pos = rowsRv.getChildAdapterPosition(child);
+            if (pos > 0) {
+                child.animate().alpha(showBelow ? 1f : 0f).setDuration(200).start();
+            }
+        }
+    }
+
     private void onFocus(View now) {
         if (!(now instanceof Card)) {
             if (now != null) setHeroShown(true);   // tabs, top buttons, hero buttons
@@ -2090,6 +2123,9 @@ public class M3Home extends Activity {
         Card c = (Card) now;
         if (c.item != null && !pinnedHero() && genre != SEARCH) { focusPick = true; setHero(c.item, c.row); focusPick = false; }
         int r = rows.indexOf(c.row);
+        if (relaunchHome && r == 0 && rlDockTitle != null && c.item != null && c.item.title != null) {
+            rlDockTitle.setText(c.item.title);
+        }
         if (r >= 0 && r != focusedRow) {
             focusedRow = r;
             snapTo(r);
@@ -2104,9 +2140,11 @@ public class M3Home extends Activity {
     private void setHeroShown(boolean show) {
         if (show == heroShown) return;
         heroShown = show;
-        M3Style.slide(heroCard, show ? 0 : -u(HERO_H + 12));
-        M3Style.slide(rowsRv, show ? 0 : -u(ROWS_TOP));
+        int topU = rowsTopUnits();
+        M3Style.slide(heroCard, show ? 0 : -u(HERO_H + 24));
+        M3Style.slide(rowsRv, show ? 0 : -u(topU));
         if (full) fullBg.animate().alpha(show ? 1f : 0f).setDuration(show ? 380 : 260).start();
+        syncRelaunchBelowDock(!show);
         if (show) {                                   // catch up with the artwork skipped while hidden
             main.removeCallbacks(heroBackdrop);
             main.postDelayed(heroBackdrop, 200);
@@ -3335,8 +3373,7 @@ public class M3Home extends Activity {
             case M3Data.TITLE: return new int[]{u(184), u(184 * 9 / 16f)};
             case M3Data.APP: {
                 if (relaunchHome) {
-                    int w = (864 - (rlDockCols - 1) * 12) / rlDockCols;
-                    return new int[]{u(w), u(Math.round(w * 9f / 16f))};
+                    return new int[]{u(dockCardW()), u(dockCardH())};
                 }
                 return new int[]{u(124), u(70)};
             }
@@ -3490,14 +3527,41 @@ public class M3Home extends Activity {
 
         @Override public void onBindViewHolder(@NonNull Holder h, int pos) {
             Row r = rows.get(pos);
-            h.title.setText(r.title);
+            boolean isRlDock = relaunchHome && pos == 0;
+            if (isRlDock) {
+                rlDockTitle = h.title;
+                String initialName = (r.items != null && !r.items.isEmpty() && r.items.get(0).title != null)
+                        ? r.items.get(0).title : r.title;
+                h.title.setText(initialName);
+                h.title.setTextSize(TypedValue.COMPLEX_UNIT_PX, u(22));
+                h.title.setTypeface(M3Style.flex(500, 105));
+                h.note.setVisibility(View.GONE);
+                ((View) h.title.getParent()).setVisibility(View.VISIBLE);
+                GradientDrawable dockBg = M3Style.round(M3Style.withAlpha(M3Style.surfaceContainer, 0.86f), 22);
+                dockBg.setStroke(u(1.2f), M3Style.withAlpha(M3Style.outline, 0.42f));
+                h.cards.setBackground(dockBg);
+                LinearLayout.LayoutParams clp = (LinearLayout.LayoutParams) h.cards.getLayoutParams();
+                clp.setMargins(u(36), u(6), u(36), u(14));
+                h.cards.setLayoutParams(clp);
+                h.cards.setPadding(u(14), u(12), u(14), u(12));
+            } else {
+                h.title.setText(r.title);
+                h.title.setTextSize(TypedValue.COMPLEX_UNIT_PX, u(16));
+                h.title.setTypeface(M3Style.flex(760, 112));
+                ((View) h.title.getParent()).setVisibility(r.title.isEmpty() ? View.GONE : View.VISIBLE);
+                h.note.setText(r.note);
+                h.note.setVisibility(r.note == null ? View.GONE : View.VISIBLE);
+                h.cards.setBackground(null);
+                LinearLayout.LayoutParams clp = (LinearLayout.LayoutParams) h.cards.getLayoutParams();
+                clp.setMargins(0, 0, 0, 0);
+                h.cards.setLayoutParams(clp);
+                int side = u(r.kind == M3Data.GRID ? 48 - GRID_GAP / 2 : 48);
+                h.cards.setPadding(side, u(10), side, u(18));
+            }
             h.title.setTextColor(M3Style.onSurface);
-            ((View) h.title.getParent()).setVisibility(r.title.isEmpty() ? View.GONE : View.VISIBLE);
-            h.note.setText(r.note);
             h.note.setTextColor(M3Style.onSurfaceVar);
-            h.note.setVisibility(r.note == null ? View.GONE : View.VISIBLE);
-            int side = u(r.kind == M3Data.GRID ? 48 - GRID_GAP / 2 : 48);
-            h.cards.setPadding(side, h.cards.getPaddingTop(), side, h.cards.getPaddingBottom());
+            // In RELaunch mode, rows below the dock stay hidden while the dock is focused at the bottom
+            h.itemView.setAlpha(relaunchHome && pos > 0 && heroShown ? 0f : 1f);
             if (h.adapter.row != r) {
                 h.adapter.setRow(r);
                 h.cards.scrollToPosition(0);

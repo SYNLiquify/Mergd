@@ -43,7 +43,97 @@ public final class M3Style {
     public static final String KEY_THEME = "theme_id", KEY_CUST_P = "cust_primary_h",
             KEY_CUST_S = "cust_secondary_h", KEY_CUST_T = "cust_tertiary_h",
             KEY_CUST_CHROMA = "cust_chroma", KEY_CUST_TINT = "cust_tint",
-            KEY_CUST_HARMONY = "cust_harmony";
+            KEY_CUST_HARMONY = "cust_harmony", KEY_SAVED_THEMES = "saved_themes",
+            KEY_SAVED_NAME = "saved_theme_name";
+
+    public static final class SavedTheme {
+        public String name;
+        public int p, s, t, harm, chroma, tint;
+        public boolean pureBlack;
+    }
+
+    public static java.util.List<SavedTheme> savedThemes(Context c) {
+        java.util.List<SavedTheme> out = new java.util.ArrayList<>();
+        String raw = M3Data.optString(c, KEY_SAVED_THEMES);
+        if (raw == null || raw.isEmpty()) return out;
+        try {
+            org.json.JSONArray arr = new org.json.JSONArray(raw);
+            for (int i = 0; i < arr.length(); i++) {
+                org.json.JSONObject o = arr.optJSONObject(i);
+                if (o == null) continue;
+                String n = o.optString("name", "").trim();
+                if (n.isEmpty()) continue;
+                SavedTheme st = new SavedTheme();
+                st.name = n;
+                st.p = o.optInt("p", 268);
+                st.s = o.optInt("s", -1);
+                st.t = o.optInt("t", -1);
+                st.harm = o.optInt("harm", 1);
+                st.chroma = o.optInt("chroma", 2);
+                st.tint = o.optInt("tint", 1);
+                st.pureBlack = o.optBoolean("pb", false);
+                out.add(st);
+            }
+        } catch (Exception ignored) { }
+        return out;
+    }
+
+    private static void writeSavedThemes(Context c, java.util.List<SavedTheme> list) {
+        org.json.JSONArray arr = new org.json.JSONArray();
+        try {
+            for (SavedTheme st : list) {
+                org.json.JSONObject o = new org.json.JSONObject();
+                o.put("name", st.name).put("p", st.p).put("s", st.s).put("t", st.t)
+                        .put("harm", st.harm).put("chroma", st.chroma).put("tint", st.tint)
+                        .put("pb", st.pureBlack);
+                arr.put(o);
+            }
+        } catch (Exception ignored) { }
+        M3Data.setOpt(c, KEY_SAVED_THEMES, arr.toString());
+    }
+
+    public static void saveCurrentTheme(Context c, String name) {
+        String clean = name == null ? "" : name.trim();
+        if (clean.isEmpty()) return;
+        java.util.List<SavedTheme> list = savedThemes(c);
+        list.removeIf(x -> x.name.equalsIgnoreCase(clean));
+        SavedTheme st = new SavedTheme();
+        st.name = clean;
+        st.p = M3Data.optInt(c, KEY_CUST_P, 268);
+        st.s = M3Data.optInt(c, KEY_CUST_S, -1);
+        st.t = M3Data.optInt(c, KEY_CUST_T, -1);
+        st.harm = M3Data.optInt(c, KEY_CUST_HARMONY, 1);
+        st.chroma = M3Data.optInt(c, KEY_CUST_CHROMA, 2);
+        st.tint = M3Data.optInt(c, KEY_CUST_TINT, 1);
+        st.pureBlack = M3Data.opt(c, "pure_black", false);
+        list.add(st);
+        writeSavedThemes(c, list);
+        M3Data.setOpt(c, KEY_THEME, THEME_CUSTOM);
+        M3Data.setOpt(c, KEY_SAVED_NAME, clean);
+        applySavedTheme(c);
+    }
+
+    public static void deleteSavedTheme(Context c, String name) {
+        java.util.List<SavedTheme> list = savedThemes(c);
+        list.removeIf(x -> x.name.equalsIgnoreCase(name));
+        writeSavedThemes(c, list);
+        if (name != null && name.equalsIgnoreCase(M3Data.optString(c, KEY_SAVED_NAME))) {
+            M3Data.setOpt(c, KEY_SAVED_NAME, "");
+        }
+    }
+
+    public static void applyNamedTheme(Context c, SavedTheme st) {
+        M3Data.setOpt(c, KEY_THEME, THEME_CUSTOM);
+        M3Data.setOpt(c, KEY_SAVED_NAME, st.name);
+        M3Data.setOpt(c, KEY_CUST_P, st.p);
+        M3Data.setOpt(c, KEY_CUST_S, st.s);
+        M3Data.setOpt(c, KEY_CUST_T, st.t);
+        M3Data.setOpt(c, KEY_CUST_HARMONY, st.harm);
+        M3Data.setOpt(c, KEY_CUST_CHROMA, st.chroma);
+        M3Data.setOpt(c, KEY_CUST_TINT, st.tint);
+        M3Data.setOpt(c, "pure_black", st.pureBlack);
+        applySavedTheme(c);
+    }
     public static final int THEME_DYNAMIC = 0, THEME_CUSTOM = 9;
 
     /** Curated multi-color Material 3 Expressive themes: {name, primaryH, secondaryH, tertiaryH, chroma%, surfTint%}. */
@@ -75,6 +165,7 @@ public final class M3Style {
     public static void init(Context c) {
         unit = c.getResources().getDisplayMetrics().widthPixels / 960f;
         assets = c.getApplicationContext().getAssets();
+        M3Lang.apply(c);
         setFont(M3Data.optInt(c, M3Font.KEY, 1));
         pureBlack = M3Data.opt(c, "pure_black", false);
         applySavedTheme(c);

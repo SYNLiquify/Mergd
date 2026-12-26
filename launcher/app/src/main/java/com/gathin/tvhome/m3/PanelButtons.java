@@ -213,22 +213,24 @@ public final class PanelButtons {
     }
 
     static String name(String id) {
+        String raw;
         switch (id) {
-            case VOLUME: return "Volume";
-            case DIMMER_ID: return "Dimmer";
-            case NETWORK: return "Network";
-            case BLUETOOTH: return "Bluetooth";
-            case PICTURE: return "Picture";
-            case SOUND: return "Sound";
-            case CAPTIONS: return "Captions";
-            case TIMER: return "Sleep timer";
-            case SCREENSAVER: return "Screensaver";
-            case MANAGE_APPS: return "Apps";
-            case STORAGE: return "Storage";
-            case INPUTS: return "Inputs";
-            case ACCESSIBILITY: return "Accessibility";
-            default: return "Turn off";
+            case VOLUME: raw = "Volume"; break;
+            case DIMMER_ID: raw = "Dimmer"; break;
+            case NETWORK: raw = "Network"; break;
+            case BLUETOOTH: raw = "Bluetooth"; break;
+            case PICTURE: raw = "Picture"; break;
+            case SOUND: raw = "Sound"; break;
+            case CAPTIONS: raw = "Captions"; break;
+            case TIMER: raw = "Sleep timer"; break;
+            case SCREENSAVER: raw = "Screensaver"; break;
+            case MANAGE_APPS: raw = "Apps"; break;
+            case STORAGE: raw = "Storage"; break;
+            case INPUTS: raw = "Inputs"; break;
+            case ACCESSIBILITY: raw = "Accessibility"; break;
+            default: raw = "Turn off"; break;
         }
+        return M3Lang.t(raw);
     }
 
     static int icon(String id) {
