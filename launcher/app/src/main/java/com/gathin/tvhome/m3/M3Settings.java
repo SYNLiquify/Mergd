@@ -213,6 +213,7 @@ public class M3Settings extends Activity {
         paintSearch.run();
         searchPill.setOnFocusChangeListener((v, has) -> {
             M3Style.springScale(v, has ? 1.04f : 1f);
+            if (has && help != null && help.getTag() instanceof String) help.setText((String) help.getTag());
             paintSearch.run();
         });
         searchPill.setOnClickListener(v -> showSearch());
@@ -247,8 +248,9 @@ public class M3Settings extends Activity {
             pill.addView(lbl, lblp);
             pill.setOnFocusChangeListener((v, has) -> {
                 M3Style.springScale(v, has ? 1.04f : 1f);
-                if (!rebuilding && has && (page != MAIN || activeCat != idx)) {
-                    selectCategory(idx, false);
+                if (!rebuilding && has) {
+                    if (page != MAIN || activeCat != idx) selectCategory(idx, false);
+                    else if (help != null && help.getTag() instanceof String) help.setText((String) help.getTag());
                 }
                 paintNavPills();
                 paintSearch.run();
@@ -676,8 +678,8 @@ public class M3Settings extends Activity {
 
         section("Custom Quick Settings Apps");
         List<String> pinned = PanelButtons.apps(this);
-        row(R.drawable.m3_ic_quick, "Pinned Quick Settings apps", pinned.isEmpty() ? "None" : pinned.size() + " of " + PanelButtons.MAX_APPS,
-                "Choose up to " + PanelButtons.MAX_APPS + " apps to launch directly from Quick Settings.",
+        row(R.drawable.m3_ic_quick, "Pinned Quick Settings apps", pinned.isEmpty() ? M3Lang.t("None") : M3Lang.t("{0} of {1}", pinned.size(), PanelButtons.MAX_APPS),
+                M3Lang.t("Choose up to {0} apps to launch directly from Quick Settings.", PanelButtons.MAX_APPS),
                 this::showPanelApps, null);
         toggle(R.drawable.m3_ic_tune, "Themed & rounded app icons",
                 "Rounds pinned app icons and tints them to match your active Material 3 theme colour.",
@@ -946,7 +948,7 @@ public class M3Settings extends Activity {
         TextView tvFreeTv = text(9.5f, M3Style.flex(500, 100), M3Style.onSurfaceVar);
         android.os.StatFs stat = new android.os.StatFs(android.os.Environment.getDataDirectory().getPath());
         long freeB = stat.getAvailableBytes(), totalB = stat.getTotalBytes();
-        tvFreeTv.setText("TV storage: " + formatBytes(freeB) + " free of " + formatBytes(totalB));
+        tvFreeTv.setText(M3Lang.t("TV storage: {0} free of {1}", formatBytes(freeB), formatBytes(totalB)));
         LinearLayout.LayoutParams fLp = new LinearLayout.LayoutParams(-1, -2);
         fLp.topMargin = u(3);
         card.addView(tvFreeTv, fLp);
@@ -1015,7 +1017,7 @@ public class M3Settings extends Activity {
 
         section("Languages");
         int langCount = 1 + M3Lang.installedTags(this).size();
-        row(R.drawable.m3_ic_font, "Downloaded languages", langCount == 1 ? "1 language" : langCount + " languages",
+        row(R.drawable.m3_ic_font, "Downloaded languages", langCount == 1 ? M3Lang.t("1 language") : M3Lang.t("{0} languages", langCount),
                 "View or delete downloaded language packs to free storage.", this::showInstalledLanguages, null);
 
         section("TV Storage");
@@ -1183,7 +1185,7 @@ public class M3Settings extends Activity {
                     qsMovingId = null;
                     renderQuickPreview(id);
                     lockRightPaneFocus();
-                    status.setText("Placed " + label + ".");
+                    status.setText(M3Lang.t("Placed {0}.", label));
                     return;
                 }
                 qsSelectedId = id;
@@ -1196,7 +1198,7 @@ public class M3Settings extends Activity {
                 qsMovingId = id;
                 renderQuickPreview(id);
                 lockRightPaneFocus();
-                status.setText("Moving " + label + " \u2014 use arrows, OK or Back to place.");
+                status.setText(M3Lang.t("Moving {0} \u2014 use arrows, OK or Back to place.", label));
                 return true;
             });
             if (moving) {
@@ -1272,7 +1274,7 @@ public class M3Settings extends Activity {
                     qsSelectedId = null;
                     qsMovingId = null;
                     showPanel(null, true);
-                    status.setText("Removed " + label + " (" + PanelButtons.apps(this).size() + "/" + PanelButtons.MAX_APPS + " custom apps).");
+                    status.setText(M3Lang.t("Removed {0} ({1}/{2} custom apps).", label, PanelButtons.apps(this).size(), PanelButtons.MAX_APPS));
                 } else {
                     Set<String> h = PanelButtons.hidden(this);
                     h.add(id);
@@ -1280,14 +1282,14 @@ public class M3Settings extends Activity {
                     qsSelectedId = null;
                     qsMovingId = null;
                     showPanel(null, true);
-                    status.setText(label + " moved to Hidden & available panels.");
+                    status.setText(M3Lang.t("{0} moved to Hidden & available panels.", label));
                 }
             }), qsChipLp(false));
             qsActionsBar.addView(qsActionChip("Move with arrows", () -> {
                 qsMovingId = id;
                 renderQuickPreview(id);
                 lockRightPaneFocus();
-                status.setText("Moving " + label + " \u2014 use arrows, OK or Back to place.");
+                status.setText(M3Lang.t("Moving {0} \u2014 use arrows, OK or Back to place.", label));
             }), qsChipLp(true));
             if (PanelButtons.isSlider(id)) {
                 boolean isW = PanelButtons.isWide(this, id);
@@ -1295,7 +1297,7 @@ public class M3Settings extends Activity {
                     PanelButtons.setWide(this, id, !isW);
                     renderQuickPreview(id);
                     lockRightPaneFocus();
-                    status.setText(label + (!isW ? " maximized (full-width)." : " set to compact tile size."));
+                    status.setText(M3Lang.t(!isW ? "{0} maximized (full-width)." : "{0} set to compact tile size.", label));
                 }), qsChipLp(true));
             }
             qsActionsBar.addView(qsActionChip("Done", () -> {
@@ -1399,7 +1401,7 @@ public class M3Settings extends Activity {
         ic.setBackground(M3Style.round(moving ? M3Style.onPrimary : M3Style.secondaryContainer, 99));
         t.addView(ic, new LinearLayout.LayoutParams(u(24), u(24)));
         TextView tv = text(10, M3Style.flex(680, 100), moving ? M3Style.onPrimary : M3Style.onSurface);
-        tv.setText(moving ? "\u2194 " + label : sliderFrac > 0f ? label + " \u00b7 Slider" : label);
+        tv.setText(moving ? "\u2194 " + label : sliderFrac > 0f ? M3Lang.t("{0} \u00b7 Slider", label) : label);
         tv.setMaxLines(1);
         tv.setEllipsize(android.text.TextUtils.TruncateAt.END);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, -2, 1);
@@ -1429,8 +1431,8 @@ public class M3Settings extends Activity {
         box.setOnFocusChangeListener((v, has) -> {
             paintTile.run();
             M3Style.springScale(v, has ? 1.03f : 1f);
-            if (has) help.setText(moving ? "Use arrow keys to move " + label + ". Press OK or Back to place."
-                    : "OK: Hide or move " + label + ". Hold OK: drag with arrows right away.");
+            if (has) help.setText(moving ? M3Lang.t("Use arrow keys to move {0}. Press OK or Back to place.", label)
+                    : M3Lang.t("OK: Hide or move {0}. Hold OK: drag with arrows right away.", label));
         });
         return box;
     }
@@ -1705,6 +1707,32 @@ public class M3Settings extends Activity {
         main.post(pendingThemeRefresh);
     }
 
+    /** Rebuilds the entire Settings UI (left rail + search pill + right pane) immediately after a language change. */
+    private void refreshLanguageLive(boolean stayOnLanguages, String statusMsg) {
+        M3Data.bumpSettings(this);
+        View f = getCurrentFocus();
+        int cur = f != null && list != null ? list.indexOfChild(f) : -1;
+        int y = scroll != null ? scroll.getScrollY() : 0;
+        main.post(() -> {
+            if (isFinishing() || isDestroyed()) return;
+            rebuilding = true;
+            try {
+                build();
+                if (stayOnLanguages) {
+                    showLanguages();
+                    if (cur >= 0) focusRow(cur);
+                } else {
+                    selectCategory(activeCat, false);
+                    if (cur >= 0) focusRow(cur);
+                }
+                if (statusMsg != null && status != null) status.setText(statusMsg);
+            } finally {
+                rebuilding = false;
+            }
+            if (scroll != null) scroll.post(() -> scroll.scrollTo(0, y));
+        });
+    }
+
     private void showLanguages() {
         clear(LANG_PAGE, "Language", "Installed languages appear at the top for quick switching. Click any language below to download it; hold OK on a downloaded language to delete it.");
         String cur = M3Lang.savedTag(this);
@@ -1720,26 +1748,25 @@ public class M3Settings extends Activity {
         row(R.drawable.m3_ic_font, "System default", cur.isEmpty() ? "\u2713" : null,
                 "Follows your TV's system language (when installed), else English.", () -> {
             M3Lang.setSavedTag(this, "");
-            refreshThemeLive(false, M3Lang.t("Language set to System default."));
+            refreshLanguageLive(true, M3Lang.t("Language set to System default."));
         }, null);
         row(R.drawable.m3_ic_font, "English", "en".equalsIgnoreCase(cur) ? "\u2713 Active" : "Built-in",
                 "Always built into the launcher.", () -> {
             M3Lang.setSavedTag(this, "en");
-            refreshThemeLive(false, M3Lang.t("Language set to English."));
+            refreshLanguageLive(true, M3Lang.t("Language set to English."));
         }, null);
         for (String[] entry : installedList) {
             String tag = entry[0], nativeName = entry[1];
             boolean active = tag.equalsIgnoreCase(cur);
             String val = active ? "\u2713 Active" : formatBytes(M3Lang.size(this, tag));
             View r = row(R.drawable.m3_ic_font, nativeName, val,
-                    "OK: switch to " + nativeName + ". Hold OK: delete downloaded pack.", () -> {
+                    M3Lang.t("OK: switch to {0}. Hold OK: delete downloaded pack.", nativeName), () -> {
                 M3Lang.setSavedTag(this, tag);
-                refreshThemeLive(false, M3Lang.t("Language switched to {0}.", nativeName));
+                refreshLanguageLive(true, M3Lang.t("Language switched to {0}.", nativeName));
             }, null);
             r.setOnLongClickListener(v -> {
                 M3Lang.delete(this, tag);
-                showLanguages();
-                status.setText(M3Lang.t("Deleted {0} pack.", nativeName));
+                refreshLanguageLive(true, M3Lang.t("Deleted {0} pack.", nativeName));
                 return true;
             });
         }
@@ -1749,16 +1776,17 @@ public class M3Settings extends Activity {
             for (String[] entry : availList) {
                 String tag = entry[0], nativeName = entry[1];
                 row(R.drawable.m3_ic_font, nativeName, "Download",
-                        "Press OK to download " + nativeName + " language pack from GitHub.", () -> {
+                        M3Lang.t("Press OK to download {0} language pack from GitHub.", nativeName), () -> {
                     status.setText(M3Lang.t("Downloading {0}\u2026", nativeName));
                     M3Lang.install(this, tag, ok -> {
                         if (isDestroyed()) return;
                         if (ok) {
                             M3Lang.setSavedTag(this, tag);
-                            showLanguages();
-                            status.setText(M3Lang.t("Downloaded & activated {0}.", nativeName));
+                            refreshLanguageLive(true, M3Lang.t("Downloaded & activated {0}.", nativeName));
                         } else {
-                            status.setText(M3Lang.t("Could not download {0}. Check internet connection.", nativeName));
+                            String err = M3Lang.lastInstallError();
+                            status.setText(err != null ? M3Lang.t(err)
+                                    : M3Lang.t("Could not download {0}. Check internet connection.", nativeName));
                         }
                     });
                 }, null);
@@ -1778,8 +1806,8 @@ public class M3Settings extends Activity {
             section("Downloaded (" + have.size() + ")");
             for (String tag : have) {
                 String nm = M3Lang.displayName(tag);
-                row(R.drawable.m3_ic_delete, nm, formatBytes(M3Lang.size(this, tag)) + "  \u00b7  Delete",
-                        "Press OK to delete the " + nm + " language pack.", () -> {
+                row(R.drawable.m3_ic_delete, nm, M3Lang.t("{0}  \u00b7  Delete", formatBytes(M3Lang.size(this, tag))),
+                        M3Lang.t("Press OK to delete the {0} language pack.", nm), () -> {
                     M3Lang.delete(this, tag);
                     showInstalledLanguages();
                     status.setText(M3Lang.t("Deleted {0}.", nm));
@@ -1881,7 +1909,7 @@ public class M3Settings extends Activity {
             section("Saved Themes (" + myThemes.size() + ")");
             for (M3Style.SavedTheme st : myThemes) {
                 View r = row(R.drawable.m3_ic_tune, "", "Load  \u00b7  Hold OK: delete",
-                        "OK loads \"" + st.name + "\" into the editor. Hold OK deletes it.", () -> {
+                        M3Lang.t("OK loads \"{0}\" into the editor. Hold OK deletes it.", st.name), () -> {
                     M3Style.applyNamedTheme(this, st);
                     refreshThemeLive(true, M3Lang.t("Loaded \"{0}\".", st.name));
                 }, null);
@@ -2183,16 +2211,16 @@ public class M3Settings extends Activity {
         row(R.drawable.m3_ic_apps, "Add custom app",
                 pinned.size() >= PanelButtons.MAX_APPS ? "Full (" + pinned.size() + "/" + PanelButtons.MAX_APPS + ")"
                         : "+ Add (" + pinned.size() + "/" + PanelButtons.MAX_APPS + ")",
-                "Add up to " + PanelButtons.MAX_APPS + " custom app tiles to Quick settings. Hiding a custom app frees its slot back up.",
+                M3Lang.t("Add up to {0} custom app tiles to Quick settings. Hiding a custom app frees its slot back up.", PanelButtons.MAX_APPS),
                 this::showPanelApps, null);
         for (String id : avail) {
             row(PanelButtons.icon(id), PanelButtons.name(id), "+ Add",
-                    "Press OK to add " + PanelButtons.name(id) + " back into your Quick settings panel.", () -> {
+                    M3Lang.t("Press OK to add {0} back into your Quick settings panel.", PanelButtons.name(id)), () -> {
                 Set<String> h = PanelButtons.hidden(this);
                 h.remove(id);
                 M3Data.setOpt(this, PanelButtons.HIDDEN, String.join(",", h));
                 showPanel(id, true);
-                status.setText(PanelButtons.name(id) + " added to Quick settings.");
+                status.setText(M3Lang.t("{0} added to Quick settings.", PanelButtons.name(id)));
             }, null);
         }
 
@@ -2262,7 +2290,7 @@ public class M3Settings extends Activity {
     }
 
     private void showPanelApps() {
-        clear(PANEL_APPS, "Quick settings\napps", "Pick up to " + PanelButtons.MAX_APPS + " apps. They appear live in the preview below.");
+        clear(PANEL_APPS, "Quick settings\napps", M3Lang.t("Pick up to {0} apps. They appear live in the preview below.", PanelButtons.MAX_APPS));
         renderQuickPreview();
         List<String> chosen = new ArrayList<>(PanelButtons.apps(this));
         Set<String> installed = new LinkedHashSet<>();
@@ -2286,7 +2314,7 @@ public class M3Settings extends Activity {
                     on[0] = false;
                 } else {
                     if (chosen.size() >= PanelButtons.MAX_APPS) {
-                        status.setText("Up to " + PanelButtons.MAX_APPS + " apps can be pinned.");
+                        status.setText(M3Lang.t("Up to {0} apps can be pinned.", PanelButtons.MAX_APPS));
                         return;
                     }
                     chosen.add(p);
@@ -2295,7 +2323,7 @@ public class M3Settings extends Activity {
                 sw.set(on[0]);
                 PanelButtons.setApps(this, chosen);
                 renderQuickPreview();
-                status.setText(chosen.size() + " of " + PanelButtons.MAX_APPS + " pinned.");
+                status.setText(M3Lang.t("{0} of {1} pinned.", chosen.size(), PanelButtons.MAX_APPS));
             }, null);
         }
         focusRow(0);
@@ -2420,7 +2448,7 @@ public class M3Settings extends Activity {
         io.execute(() -> {
             try {
                 java.io.File apk = M3Update.download(this, release,
-                        p -> main.post(() -> status.setText("Downloading\u2026 " + p + "%")));
+                        p -> main.post(() -> status.setText(M3Lang.t("Downloading\u2026 {0}%", p))));
                 main.post(() -> {
                     if (isFinishing() || isDestroyed()) { apk.delete(); return; }
                     status.setText(M3Lang.t("Opening Android's installer\u2026"));
@@ -2528,14 +2556,14 @@ public class M3Settings extends Activity {
             String q = field.getText().toString().trim();
             if (q.length() < 2) { status.setText(M3Lang.t("Type your town first.")); return; }
             busy = true;
-            status.setText("Looking for " + q + "\u2026");
+            status.setText(M3Lang.t("Looking for {0}\u2026", q));
             io.execute(() -> {
                 List<M3Weather.Place> got = M3Weather.search(q);
                 main.post(() -> {
                     busy = false;
                     if (isFinishing() || isDestroyed()) return;
                     if (got == null) { status.setText(M3Lang.t("Couldn't reach Open-Meteo. Check the TV's internet and try again.")); return; }
-                    if (got.isEmpty()) { status.setText("No town called " + q + ". Check the spelling, or try a bigger one nearby."); return; }
+                    if (got.isEmpty()) { status.setText(M3Lang.t("No town called {0}. Check the spelling, or try a bigger one nearby.", q)); return; }
                     showWeather(got);
                 });
             });
@@ -2580,7 +2608,7 @@ public class M3Settings extends Activity {
     private EditText field(String hint, int type) {
         EditText field = new EditText(this);
         field.setSingleLine(true);
-        field.setHint(hint);
+        field.setHint(M3Lang.t(hint));
         field.setHintTextColor(M3Style.onSurfaceVar);
         field.setTextColor(M3Style.onSurface);
         field.setTextSize(TypedValue.COMPLEX_UNIT_PX, u(11));
@@ -2593,7 +2621,10 @@ public class M3Settings extends Activity {
             if (field.isFocused()) g.setStroke(u(2), M3Style.primary);
             field.setBackground(g);
         };
-        field.setOnFocusChangeListener((v, f) -> paint.run());
+        field.setOnFocusChangeListener((v, f) -> {
+            paint.run();
+            if (f && help != null && help.getTag() instanceof String) help.setText((String) help.getTag());
+        });
         paint.run();
         LinearLayout.LayoutParams fp = new LinearLayout.LayoutParams(-1, u(38));
         fp.topMargin = u(4);
@@ -2647,7 +2678,7 @@ public class M3Settings extends Activity {
         if (has) row(R.drawable.m3_ic_delete, "Remove link", null, "Takes Xperience off this TV. For you then "
                 + "shows Continue watching, your apps and YouTube only.", () -> {
             M3Data.clearXperience(this);
-            Toast.makeText(this, "Xperience removed", Toast.LENGTH_SHORT).show();
+            Toast.makeText(this, M3Lang.t("Xperience removed"), Toast.LENGTH_SHORT).show();
             showMain(mainFocus);
         }, null);
         rows.round();

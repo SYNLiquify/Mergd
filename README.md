@@ -9,10 +9,10 @@ A clean, lightweight Material 3 Expressive home screen launcher for Android TV a
 ## What it does on your TV
 
 - **Ad-free home screen** with two layouts: **M3 Expressive** (tabbed For you / Movies / Shows / Live / Apps) or **RELaunch** (big clock + weather header, frosted bottom dock, Continue watching, and All apps grid).
-- **Continue watching & rotating suggestions** with full-bleed backdrops, configurable backdrop quality (`Sharp`, `Balanced`, `Data saver`), transparent title logos, adaptive thumbnail colors, and automatic cache eviction when items are removed.
+- **Continue watching & rotating suggestions** with full-bleed backdrops, configurable backdrop quality (`Sharp`, `Balanced`, `Data saver`), transparent WebP title logos, adaptive thumbnail colors, and immediate thumbnail eviction when an item is removed from Continue Watching.
 - **Quick Settings panel** reachable from the dedicated Quick Settings button in the top bar or the remote's Settings button, with Volume, Screen Dimmer, Now Playing, captions, sleep timer, and up to 6 pinned app shortcuts.
 - **Two-pane live-preview Settings** with language-aware Settings search, Material 3 Theme Studio (with custom saved themes), Clock screensaver, and a Storage & Cache cleaner.
-- **32 languages** (English built in + 31 downloadable language packs, with Japanese bundled).
+- **31 language packs** (with Japanese bundled and English built in), full-screen translation parity across every setting and dialog, and localized Settings search.
 
 ## Install
 

@@ -279,7 +279,7 @@ public final class M3Panel extends Activity {
         art.addView(go, gp);
         ring(art, 16, 1.06f);
         art.setOnClickListener(v -> {
-            if (!now.open(this)) Toast.makeText(this, "Couldn't open " + now.appLabel, Toast.LENGTH_SHORT).show();
+            if (!now.open(this)) Toast.makeText(this, M3Lang.t("Couldn't open {0}", now.appLabel), Toast.LENGTH_SHORT).show();
         });
         media.addView(art, new LinearLayout.LayoutParams(u(48), u(48)));
         LinearLayout words = new LinearLayout(this);
@@ -445,7 +445,7 @@ public final class M3Panel extends Activity {
         mediaTitle.setText(now.title);
         mediaBy.setText(now.artist == null ? now.appLabel : now.artist + " · " + now.appLabel);
         mediaArt.setBitmap(now.art);
-        art.setContentDescription("Open " + now.appLabel);
+        art.setContentDescription(M3Lang.t("Open {0}", now.appLabel));
         playPause.icon(now.playing ? R.drawable.m3_ic_pause : R.drawable.m3_ic_play);
         playPause.setContentDescription(M3Lang.t(now.playing ? "Pause" : "Play"));
         PlaybackState s = now.controller == null ? null : now.controller.getPlaybackState();

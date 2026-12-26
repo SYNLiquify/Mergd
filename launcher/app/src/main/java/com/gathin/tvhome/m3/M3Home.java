@@ -527,7 +527,7 @@ public class M3Home extends Activity {
         if (url != null) {
             boolean ok = M3Data.setXperience(this, url.trim());
             i.removeExtra("xperience_url");
-            Toast.makeText(this, ok ? "Xperience connected" : "That doesn't look like an add-on manifest link", Toast.LENGTH_LONG).show();
+            Toast.makeText(this, M3Lang.t(ok ? "Xperience connected" : "That doesn't look like an add-on manifest link"), Toast.LENGTH_LONG).show();
             changed |= ok;
         }
         return changed;
@@ -616,7 +616,7 @@ public class M3Home extends Activity {
         inputsBtn.setOnClickListener(v -> {
             if (topLeftApp != null) {
                 Intent i = M3Data.launchIntent(this, topLeftApp);
-                if (i != null) launch(i); else Toast.makeText(this, "That app isn't installed", Toast.LENGTH_SHORT).show();
+                if (i != null) launch(i); else Toast.makeText(this, M3Lang.t("That app isn't installed"), Toast.LENGTH_SHORT).show();
             } else if (topLeft.equals(M3Data.TL_QUICK)) showQuickActions();
             else showInputs();
         });
@@ -957,7 +957,7 @@ public class M3Home extends Activity {
         List<String> l = M3Data.homeApps(this);
         if (!l.contains(it.subtitle)) l.add(it.subtitle);
         M3Data.setHomeApps(this, l);
-        Toast.makeText(this, it.title + " is now on For you", Toast.LENGTH_SHORT).show();
+        Toast.makeText(this, M3Lang.t("{0} is now on For you", it.title), Toast.LENGTH_SHORT).show();
     }
 
     private void removeFromForYou(Card card) {
@@ -966,7 +966,7 @@ public class M3Home extends Activity {
         List<String> l = M3Data.homeApps(this);
         l.remove(it.subtitle);
         M3Data.setHomeApps(this, l);
-        Toast.makeText(this, it.title + " is off For you. It's still in Apps.", Toast.LENGTH_SHORT).show();
+        Toast.makeText(this, M3Lang.t("{0} is off For you. It's still in Apps.", it.title), Toast.LENGTH_SHORT).show();
         if (!onForYou() || !(card.getParent() instanceof RecyclerView)) return;
         RecyclerView rv = (RecyclerView) card.getParent();
         // After the menu has closed: the next card takes the focus before this one goes, or it lands elsewhere.
@@ -1004,7 +1004,7 @@ public class M3Home extends Activity {
         boolean fixed = builtIn;
         addMenuRow(list, R.drawable.m3_ic_delete, M3Lang.t("Uninstall"), fixed ? M3Lang.t("Built in") : null, () -> {
             if (fixed) {
-                Toast.makeText(this, it.title + " is built into the TV. App info can disable it.", Toast.LENGTH_LONG).show();
+                Toast.makeText(this, M3Lang.t("{0} is built into the TV. App info can disable it.", it.title), Toast.LENGTH_LONG).show();
                 return;
             }
             appsDirty = true;
@@ -1029,7 +1029,7 @@ public class M3Home extends Activity {
         for (String p : installed) if (!onDock.contains(p)) choices.add(p);
         choices.sort((a, b) -> M3Data.appLabel(this, a).compareToIgnoreCase(M3Data.appLabel(this, b)));
         if (choices.isEmpty()) {
-            Toast.makeText(this, "No other apps available to swap in", Toast.LENGTH_SHORT).show();
+            Toast.makeText(this, M3Lang.t("No other apps available to swap in"), Toast.LENGTH_SHORT).show();
             return;
         }
 
@@ -1213,13 +1213,13 @@ public class M3Home extends Activity {
     private void forceStop(Item it) {
         String pkg = it.subtitle;
         if (nowPlaying != null && nowPlaying.active() && nowPlaying.playing && pkg.equals(nowPlaying.pkg)) {
-            Toast.makeText(this, it.title + " is playing, so Android keeps it running. Pause it first, or use App info.",
+            Toast.makeText(this, M3Lang.t("{0} is playing, so Android keeps it running. Pause it first, or use App info.", it.title),
                     Toast.LENGTH_LONG).show();
             return;
         }
         android.app.ActivityManager am = (android.app.ActivityManager) getSystemService(ACTIVITY_SERVICE);
         am.killBackgroundProcesses(pkg);
-        Toast.makeText(this, "Closed " + it.title, Toast.LENGTH_SHORT).show();
+        Toast.makeText(this, M3Lang.t("Closed {0}", it.title), Toast.LENGTH_SHORT).show();
     }
 
     private void startMove(Card card) {
@@ -1229,7 +1229,7 @@ public class M3Home extends Activity {
         main.postDelayed(() -> { if (moving != null) hold(moving); }, 120);
         int at = rows.indexOf(card.row);
         boolean grid = appRow(at - 1) != null || appRow(at + 1) != null;
-        Toast.makeText(this, grid ? "Move with ◀ ▶ ▲ ▼, then press OK" : "Move with ◀ ▶, then press OK",
+        Toast.makeText(this, M3Lang.t(grid ? "Move with ◀ ▶ ▲ ▼, then press OK" : "Move with ◀ ▶, then press OK"),
                 Toast.LENGTH_SHORT).show();
     }
 
@@ -1360,7 +1360,7 @@ public class M3Home extends Activity {
             if (!device) addInputRow(list, named ? custom + " · " + label : label, state(tim, port.getId()), port.getId());
         }
         if (list.getChildCount() == 1) {
-            Toast.makeText(this, "This TV doesn't list any inputs", Toast.LENGTH_SHORT).show();
+            Toast.makeText(this, M3Lang.t("This TV doesn't list any inputs"), Toast.LENGTH_SHORT).show();
             return;
         }
         inputsMenu = new android.widget.PopupWindow(list, u(250), ViewGroup.LayoutParams.WRAP_CONTENT, true);
@@ -1390,9 +1390,9 @@ public class M3Home extends Activity {
         np.leftMargin = u(10);
         row.addView(name, np);
         TextView st = text(9, M3Style.flex(520, 100));
-        st.setText(state == android.media.tv.TvInputManager.INPUT_STATE_CONNECTED ? "On"
-                : state == android.media.tv.TvInputManager.INPUT_STATE_CONNECTED_STANDBY ? "Standby"
-                : state == android.media.tv.TvInputManager.INPUT_STATE_DISCONNECTED ? "Nothing on" : "");
+        st.setText(state == android.media.tv.TvInputManager.INPUT_STATE_CONNECTED ? M3Lang.t("On")
+                : state == android.media.tv.TvInputManager.INPUT_STATE_CONNECTED_STANDBY ? M3Lang.t("Standby")
+                : state == android.media.tv.TvInputManager.INPUT_STATE_DISCONNECTED ? M3Lang.t("Nothing on") : "");
         row.addView(st);
         Runnable paint = () -> {
             boolean f = row.isFocused();
@@ -1504,10 +1504,10 @@ public class M3Home extends Activity {
                     }
                     if (!relaunchHome) {
                         Item more = new Item();
-                        more.title = "All apps";
+                        more.title = M3Lang.t("All apps");
                         more.meta = installed.isEmpty() ? M3Lang.t("no apps")
                                 : installed.size() == 1 ? M3Lang.t("1 app") : M3Lang.t("{0} apps", installed.size());
-                        more.description = "Every app on this TV.";
+                        more.description = M3Lang.t("Every app on this TV.");
                         more.action = "apps";
                         l.add(more);
                     }
@@ -1600,13 +1600,13 @@ public class M3Home extends Activity {
             main.post(heroBackdrop);
         }
         if (!xp && t <= 2 && !(t == 0 && M3Data.opt(this, "hero_suggestions", true))) {
-            setHeroText(t == 0 ? "Welcome home" : TABS[t], "XPERIENCE NOT CONNECTED",
-                    "Connect your Xperience add-on to see suggestions here.", null);
+            setHeroText(M3Lang.t(t == 0 ? "Welcome home" : TABS[t]), "XPERIENCE NOT CONNECTED",
+                    M3Lang.t("Connect your Xperience add-on to see suggestions here."), null);
         } else if (t == 3 && M3Data.liveApps(this).isEmpty()) {
-            setHeroText("Live TV", "LIVE TV", "No Live TV app is set up. Run setup again from Settings to pick one.", null);
+            setHeroText(M3Lang.t("Live TV"), "LIVE TV", M3Lang.t("No Live TV app is set up. Run setup again from Settings to pick one."), null);
         } else {
-            setHeroText(TABS[t], t == 3 ? "LIVE TV" : t == APPS_TAB ? "ALL APPS" : "LOADING",
-                    t == APPS_TAB ? "Everything installed on this TV, your sources first." : null, null);
+            setHeroText(M3Lang.t(TABS[t]), t == 3 ? "LIVE TV" : t == APPS_TAB ? "ALL APPS" : "LOADING",
+                    t == APPS_TAB ? M3Lang.t("Everything installed on this TV, your sources first.") : null, null);
         }
     }
 
@@ -1695,16 +1695,16 @@ public class M3Home extends Activity {
         int gen = beginRows();
         genre = g;
         showSearchUi(false);
-        String k = g.genre, name = g.title;
-        String[][] cats = {{name + " movies", "movie", "genre_" + k + "_movies"},
-                {"Top rated " + name.toLowerCase(Locale.ROOT) + " movies", "movie", "genre_" + k + "_toprated_movies"},
-                {name + " shows", "series", "genre_" + k + "_series"},
-                {"Latest " + name.toLowerCase(Locale.ROOT) + " movies", "movie", "genre_" + k + "_latest_movies"},
-                {"Top rated " + name.toLowerCase(Locale.ROOT) + " shows", "series", "genre_" + k + "_toprated_series"},
-                {"Latest " + name.toLowerCase(Locale.ROOT) + " shows", "series", "genre_" + k + "_latest_series"}};
+        String k = g.genre, name = g.title, trName = M3Lang.t(name), lowerName = trName.toLowerCase(Locale.getDefault());
+        String[][] cats = {{M3Lang.t("{0} movies", trName), "movie", "genre_" + k + "_movies"},
+                {M3Lang.t("Top rated {0} movies", lowerName), "movie", "genre_" + k + "_toprated_movies"},
+                {M3Lang.t("{0} shows", trName), "series", "genre_" + k + "_series"},
+                {M3Lang.t("Latest {0} movies", lowerName), "movie", "genre_" + k + "_latest_movies"},
+                {M3Lang.t("Top rated {0} shows", lowerName), "series", "genre_" + k + "_toprated_series"},
+                {M3Lang.t("Latest {0} shows", lowerName), "series", "genre_" + k + "_latest_series"}};
         for (String[] c : cats) addTitles(gen, c[0], c[1], c[2], 0);
         endRows();
-        setHeroText(name, "GENRE", "Movies and shows from your Xperience catalogs. Back returns to " + TABS[tab] + ".", null);
+        setHeroText(trName, "GENRE", M3Lang.t("Movies and shows from your Xperience catalogs. Back returns to {0}.", M3Lang.t(TABS[tab])), null);
         main.post(() -> rowsRv.requestFocus());
     }
 
@@ -1714,7 +1714,7 @@ public class M3Home extends Activity {
     private void buildSearchField(LinearLayout hero) {
         searchField = new android.widget.EditText(this);
         searchField.setSingleLine(true);
-        searchField.setHint("Movies, shows and apps");
+        searchField.setHint(M3Lang.t("Movies, shows and apps"));
         searchField.setTypeface(M3Style.flex(620, 100));
         searchField.setTextSize(TypedValue.COMPLEX_UNIT_PX, u(14));
         searchField.setTextColor(M3Style.onSurface);
@@ -1763,7 +1763,7 @@ public class M3Home extends Activity {
         genre = SEARCH;
         lastQuery = null;
         endRows();
-        setHeroText("Search", "SEARCH", null, null);
+        setHeroText(M3Lang.t("Search"), "SEARCH", null, null);
         showSearchUi(true);
         searchField.setText("");
         main.post(() -> { searchField.requestFocus(); showKeyboard(); });
@@ -1797,7 +1797,7 @@ public class M3Home extends Activity {
         }
         rowsAdapter.notifyDataSetChanged();
         rowsRv.scrollToPosition(0);
-        heroChip.setText(q.length() >= 2 ? "RESULTS FOR \u201C" + q.toUpperCase(Locale.ROOT) + "\u201D" : "SEARCH");
+        heroChip.setText(q.length() >= 2 ? M3Lang.t("RESULTS FOR \u201C") + q.toUpperCase(Locale.getDefault()) + "\u201D" : M3Lang.t("SEARCH"));
     }
 
     private void showKeyboard() {
@@ -2091,7 +2091,7 @@ public class M3Home extends Activity {
                 nowPlaying.open(this);
             }
         } catch (Exception e) {
-            Toast.makeText(this, "Couldn't reach " + nowPlaying.appLabel, Toast.LENGTH_SHORT).show();
+            Toast.makeText(this, M3Lang.t("Couldn't reach {0}", nowPlaying.appLabel), Toast.LENGTH_SHORT).show();
         }
     }
 
@@ -2777,7 +2777,7 @@ public class M3Home extends Activity {
         try {
             startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
         } catch (ActivityNotFoundException | SecurityException e) {
-            Toast.makeText(this, "Couldn't open that", Toast.LENGTH_SHORT).show();
+            Toast.makeText(this, M3Lang.t("Couldn't open that"), Toast.LENGTH_SHORT).show();
         }
     }
 
@@ -2798,7 +2798,7 @@ public class M3Home extends Activity {
         for (Intent i : options) {
             if (i.resolveActivity(getPackageManager()) != null) { launch(i); return; }
         }
-        Toast.makeText(this, "Not available on this TV", Toast.LENGTH_SHORT).show();
+        Toast.makeText(this, M3Lang.t("Not available on this TV"), Toast.LENGTH_SHORT).show();
     }
 
     // ------------------------------------------------------------------ views

@@ -10,8 +10,9 @@ Checks:
   3. Duplicate resource keys in launcher/app/src/main/res/values/*.xml.
   4. Duplicate resource base filenames (same folder, differing extension) in res/.
   5. Conflicting applicationId / applicationIdSuffix / manifest package= declarations.
-  6. Orphaned res/ entries (drawable/layout/anim/menu/raw/xml/color/font + unreferenced strings.xml keys + unexpected assets/).
-  7. Dead Java classes (zero references from other Java files or manifests/XML).
+  6. Orphaned res/ entries (drawable/layout/anim/menu/raw/xml/color/font/mipmap* + unreferenced strings.xml keys across all values* dirs + unexpected assets/ outside the 5 fonts, 2 OFL texts, and lang/*.json).
+  7. Dead Java classes across all non-test Android source sets (zero references from other Java files or manifests/XML).
+  8. Leftover build directories outside launcher/app/build.
 
 Exit codes:
   0  Clean (no findings)
@@ -146,10 +147,14 @@ def scan_orphaned_resources(root: Path) -> list[str]:
             except OSError:
                 continue
     corpus = "\n".join(corpus_parts)
-    for folder in ("drawable", "layout", "anim", "menu", "raw", "xml", "color", "font"):
-        d = res_dir / folder
+    # Also check mipmap* folders
+    for d in sorted(res_dir.iterdir()):
         if not d.is_dir():
             continue
+        is_mipmap = d.name.startswith("mipmap")
+        if not is_mipmap and d.name not in ("drawable", "layout", "anim", "menu", "raw", "xml", "color", "font"):
+            continue
+        folder = d.name
         for f in sorted(d.iterdir()):
             if not f.is_file():
                 continue
@@ -161,57 +166,85 @@ def scan_orphaned_resources(root: Path) -> list[str]:
                 continue
             if not re.search(rf"\b{re.escape(stem)}\b", corpus):
                 findings.append(f"[ORPHAN-RES] {f.relative_to(root)}: no Java/XML reference")
-    # Unreferenced <string> entries in res/values/strings.xml
-    strings_xml = res_dir / "values" / "strings.xml"
-    if strings_xml.is_file():
-        non_values_parts = []
-        for p in src_root.rglob("*"):
-            if not p.is_file() or "test" in p.parts:
+    # Unreferenced <string> entries across ALL res/values*/strings.xml
+    non_values_parts = []
+    for p in src_root.rglob("*"):
+        if not p.is_file() or "test" in p.parts:
+            continue
+        if p.suffix.lower() in {".java", ".kt", ".xml"} and not any(part.startswith("values") for part in p.parts):
+            try:
+                non_values_parts.append(p.read_text(encoding="utf-8", errors="ignore"))
+            except OSError:
                 continue
-            if p.suffix.lower() in {".java", ".kt", ".xml"} and not any(part.startswith("values") for part in p.parts):
-                try:
-                    non_values_parts.append(p.read_text(encoding="utf-8", errors="ignore"))
-                except OSError:
-                    continue
-        non_values = "\n".join(non_values_parts)
+    non_values = "\n".join(non_values_parts)
+    for vdir in sorted(res_dir.iterdir()):
+        if not vdir.is_dir() or not vdir.name.startswith("values"):
+            continue
+        strings_xml = vdir / "strings.xml"
+        if not strings_xml.is_file():
+            continue
         for lineno, line in enumerate(strings_xml.read_text(encoding="utf-8", errors="ignore").splitlines(), 1):
             m = re.search(r'<string\s+name="([^"]+)"', line)
             if m and not re.search(rf"\b{re.escape(m.group(1))}\b", non_values):
                 findings.append(f"[ORPHAN-STRING] {strings_xml.relative_to(root)}:{lineno}: {m.group(1)}")
-    # Unexpected assets outside fonts/ and lang/
+    # Unexpected assets outside the 5 expected fonts, 2 OFL texts, and lang/*.json
+    allowed_fonts = {
+        "Anton-m3.ttf", "BagelFatOne-m3.ttf", "BebasNeue-m3.ttf",
+        "GoogleSansFlex-m3.ttf", "RobotoFlex-m3.ttf",
+        "OtherFonts-OFL.txt", "RobotoFlex-OFL.txt",
+    }
     assets_dir = src_root / "main" / "assets"
     if assets_dir.is_dir():
         for f in sorted(assets_dir.rglob("*")):
             if not f.is_file():
                 continue
             rel_parts = f.relative_to(assets_dir).parts
-            if not rel_parts or rel_parts[0] not in {"fonts", "lang"}:
-                findings.append(f"[ORPHAN-ASSET] {f.relative_to(root)}: unexpected asset outside fonts/ or lang/")
+            if len(rel_parts) == 2 and rel_parts[0] == "fonts" and rel_parts[1] in allowed_fonts:
+                continue
+            if len(rel_parts) == 2 and rel_parts[0] == "lang" and rel_parts[1].endswith(".json"):
+                continue
+            findings.append(f"[ORPHAN-ASSET] {f.relative_to(root)}: unexpected asset")
     return findings
 
 
 def scan_dead_java_classes(root: Path) -> list[str]:
     findings = []
     src_root = root / "launcher" / "app" / "src"
-    java_root = src_root / "main" / "java"
-    if not java_root.is_dir():
+    if not src_root.is_dir():
         return findings
-    # Collect all non-test Java and XML files with their contents.
+    # Collect all non-test Java and XML files with their contents across all source sets.
     files: list[tuple[Path, str]] = []
+    java_files: list[Path] = []
     for p in src_root.rglob("*"):
         if not p.is_file() or "test" in p.parts:
             continue
         if p.suffix.lower() in {".java", ".kt", ".xml"}:
             try:
                 files.append((p, p.read_text(encoding="utf-8", errors="ignore")))
+                if p.suffix.lower() == ".java":
+                    java_files.append(p)
             except OSError:
                 continue
-    for jp in sorted(java_root.rglob("*.java")):
+    for jp in sorted(java_files):
         cls = jp.stem
         pat = re.compile(rf"\b{re.escape(cls)}\b")
         used = any(pat.search(text) for other, text in files if other != jp)
         if not used:
             findings.append(f"[DEAD-CLASS] {jp.relative_to(root)}: unreferenced by any other Java/XML file")
+    return findings
+
+
+def scan_leftover_build_dirs(root: Path) -> list[str]:
+    findings = []
+    allowed = {root / "launcher" / "build", root / "launcher" / "app" / "build"}
+    for dirpath, dirnames, _ in os.walk(root):
+        if ".git" in dirnames:
+            dirnames.remove(".git")
+        if "build" in dirnames:
+            b = Path(dirpath) / "build"
+            if b not in allowed:
+                findings.append(f"[LEFTOVER-BUILD] {b.relative_to(root)}")
+            dirnames.remove("build")
     return findings
 
 
@@ -225,6 +258,7 @@ def main() -> int:
     findings.extend(scan_package_identity(root))
     findings.extend(scan_orphaned_resources(root))
     findings.extend(scan_dead_java_classes(root))
+    findings.extend(scan_leftover_build_dirs(root))
     if findings:
         for item in findings:
             print(item)

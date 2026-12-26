@@ -57,7 +57,7 @@ final class SleepTimer {
         IntentFilter filter = new IntentFilter(Intent.ACTION_SCREEN_OFF);
         if (android.os.Build.VERSION.SDK_INT >= 33) app.registerReceiver(screen, filter, Context.RECEIVER_NOT_EXPORTED);
         else app.registerReceiver(screen, filter);
-        warn = () -> Toast.makeText(app, "Sleep timer: the TV turns off in a minute", Toast.LENGTH_LONG).show();
+        warn = () -> Toast.makeText(app, M3Lang.t("Sleep timer: the TV turns off in a minute"), Toast.LENGTH_LONG).show();
         sleep = () -> {
             cancel(app);
             InputNamesBridge.action(app, "sleep");

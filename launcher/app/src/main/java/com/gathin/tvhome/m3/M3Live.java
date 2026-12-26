@@ -98,7 +98,7 @@ final class M3Live {
                 f.id = cur.getLong(7);
                 Item it = f.item = new Item();
                 it.title = title;
-                it.chip = CHIPS[k] + " · " + app.toUpperCase(Locale.ROOT);
+                it.chip = M3Lang.t(CHIPS[k]) + " \u00b7 " + app.toUpperCase(Locale.getDefault());
                 it.playLabel = "Watch";
                 it.intent = it.play = i;
                 if (M3Data.SPARKLE.equals(pkg) || text == null) {      // a channel and its logo

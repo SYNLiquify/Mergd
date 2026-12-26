@@ -549,11 +549,11 @@ public final class M3Data {
         if (own != null) for (Catalog cat : own) ids.add(cat.id);
         for (String[] g : GENRES) {
             Item it = new Item();
-            it.title = g[1];
+            it.title = M3Lang.t(g[1]);
             it.genre = g[0];
             it.action = "genre";
             it.meta = "Movies & shows";
-            it.description = "Browse " + g[1].toLowerCase(Locale.ROOT) + " movies and shows.";
+            it.description = M3Lang.t("Browse {0} movies and shows.", M3Lang.t(g[1]).toLowerCase(Locale.getDefault()));
             List<Item> top = xperience(c, "movie", "genre_" + g[0] + "_movies", cached);
             if (!top.isEmpty()) { it.backdrop = top.get(0).backdrop; it.wide = top.get(0).wide; }
             else if (!ids.contains("genre_" + g[0] + "_series")) continue;   // nothing behind this tile
@@ -968,8 +968,8 @@ public final class M3Data {
         Item it = new Item();
         it.title = name;
         it.subtitle = "Opens " + name;
-        it.meta = "Live TV • " + name;
-        it.description = "Your channels and guide in " + name + ".";
+        it.meta = M3Lang.t("Live TV \u2022 {0}", name);
+        it.description = M3Lang.t("Your channels and guide in {0}.", name);
         try {
             it.icon = pm.getApplicationBanner(pkg);
             it.banner = it.icon != null;

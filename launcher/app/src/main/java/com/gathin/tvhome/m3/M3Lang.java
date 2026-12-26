@@ -233,6 +233,7 @@ public final class M3Lang {
             return;
         }
         Context ctx = context.getApplicationContext();
+        lastInstallError = null;
         WORKER.execute(() -> {
             boolean ok = false;
             try {
@@ -242,10 +243,14 @@ public final class M3Lang {
                 if (obj.length() == 0) throw new IOException("Empty pack: " + tag);
                 int remoteVer = packVersion(obj);
                 int bundledVer = hasAsset(ctx, tag) ? readAssetVersion(ctx, tag) : 0;
-                if (bundledVer > 0 && remoteVer <= bundledVer) {
+                if (bundledVer >= MIN_PACK_VERSION && remoteVer <= bundledVer) {
                     // Bundled pack is already equal or newer than remote (prevents stale remote from overwriting clean bundled pack)
                     synchronized (CACHE) { CACHE.remove(tag); }
                     if (load(ctx, tag) != null) ok = true;
+                } else if (!isSupportedPackVersion(remoteVer)) {
+                    // Reject stale v1 remote packs instead of silently accepting a half-English UI
+                    lastInstallError = MSG_OUTDATED_PACK;
+                    Log.w(TAG, "install " + tag + ": rejected outdated remote pack v" + remoteVer + " (< v" + MIN_PACK_VERSION + ")");
                 } else {
                     File d = dir(ctx);
                     if (!d.isDirectory() && !d.mkdirs()) throw new IOException("Cannot create " + d);
@@ -274,6 +279,20 @@ public final class M3Lang {
     }
 
     private static final String KEY_PACK_VERSION = "_pack_version";
+    static final int MIN_PACK_VERSION = 2;
+    public static final String MSG_OUTDATED_PACK =
+            "This language pack is outdated on the server. Update M3 Home or try again later.";
+    private static volatile String lastInstallError = null;
+
+    /** Last install failure message key (pass through M3Lang.t()), or null if the last install succeeded. */
+    public static String lastInstallError() {
+        return lastInstallError;
+    }
+
+    /** True if a pack's _pack_version meets this launcher's minimum required schema/keyset version. */
+    static boolean isSupportedPackVersion(int version) {
+        return version >= MIN_PACK_VERSION;
+    }
 
     static int packVersion(JSONObject obj) {
         if (obj == null) return 0;
