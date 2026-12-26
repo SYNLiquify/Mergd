@@ -307,4 +307,51 @@ public class M3LangTest {
         assertEquals("en", M3Lang.resolveTag("", Locale.US, jaOnly));
         assertEquals("fr", M3Lang.resolveTag("fr", Locale.JAPAN, both));
     }
+
+    @Test
+    public void staleV1PackTriggersAutoDownloadWhileV2OrBundledSkips() {
+        // 1. Stale v1 pack on disk (no bundled asset) does NOT satisfy already-installed -> downloads v2
+        Set<String> staleOnly = M3Lang.filterUpToDateTags(
+                Collections.singleton("de"),
+                tag -> M3Lang.effectivePackVersion(1, 0));
+        assertTrue(staleOnly.isEmpty());
+        AtomicBoolean downloadedV2 = new AtomicBoolean(false);
+        assertEquals("de", M3Lang.runAutoInstall(
+                false, "", Locale.GERMANY, staleOnly,
+                0L, 1000L, () -> { },
+                () -> { }, (t, d) -> { downloadedV2.set(true); d.accept(true); }, () -> { }, () -> null, null));
+        assertTrue(downloadedV2.get());
+
+        // 2. v2 pack on disk DOES satisfy already-installed -> skips and marks done
+        Set<String> v2OnDisk = M3Lang.filterUpToDateTags(
+                Collections.singleton("de"),
+                tag -> M3Lang.effectivePackVersion(2, 0));
+        assertTrue(v2OnDisk.contains("de"));
+        AtomicBoolean skippedV2 = new AtomicBoolean(true);
+        AtomicBoolean markedDoneV2 = new AtomicBoolean(false);
+        assertNull(M3Lang.runAutoInstall(
+                false, "", Locale.GERMANY, v2OnDisk,
+                0L, 1000L, () -> { },
+                () -> markedDoneV2.set(true), (t, d) -> skippedV2.set(false), () -> { }, () -> null, null));
+        assertTrue(skippedV2.get());
+        assertTrue(markedDoneV2.get());
+
+        // 3. Bundled asset with version >= 2 counts as installed
+        Set<String> bundledV2 = M3Lang.filterUpToDateTags(
+                Collections.singleton("ja"),
+                tag -> M3Lang.effectivePackVersion(0, 2));
+        assertTrue(bundledV2.contains("ja"));
+
+        // 4. Stale v1 pack on disk whose bundled counterpart is v2 counts as installed (max wins)
+        Set<String> staleWithBundledV2 = M3Lang.filterUpToDateTags(
+                Collections.singleton("ja"),
+                tag -> M3Lang.effectivePackVersion(1, 2));
+        assertTrue(staleWithBundledV2.contains("ja"));
+        AtomicBoolean skippedBundled = new AtomicBoolean(true);
+        assertNull(M3Lang.runAutoInstall(
+                false, "", Locale.JAPAN, staleWithBundledV2,
+                0L, 1000L, () -> { },
+                () -> { }, (t, d) -> skippedBundled.set(false), () -> { }, () -> null, null));
+        assertTrue(skippedBundled.get());
+    }
 }

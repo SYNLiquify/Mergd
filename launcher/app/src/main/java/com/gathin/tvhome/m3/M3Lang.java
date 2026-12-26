@@ -515,6 +515,33 @@ public final class M3Lang {
         return tag;
     }
 
+    private static int readFileVersion(Context c, String tag) {
+        File f = file(c, tag);
+        if (!f.isFile()) return 0;
+        try (InputStream in = new FileInputStream(f)) {
+            return packVersion(new JSONObject(readUtf8(in)));
+        } catch (Exception ignored) {
+            return 0;
+        }
+    }
+
+    static int effectivePackVersion(int fileVersion, int assetVersion) {
+        return Math.max(fileVersion, assetVersion);
+    }
+
+    static Set<String> filterUpToDateTags(Iterable<String> tags, java.util.function.ToIntFunction<String> versionOf) {
+        Set<String> out = new LinkedHashSet<>();
+        for (String tag : tags) {
+            if (isSupportedPackVersion(versionOf.applyAsInt(tag))) out.add(tag);
+        }
+        return out;
+    }
+
+    private static Set<String> upToDateInstalledTags(Context c) {
+        return filterUpToDateTags(installedTags(c),
+                tag -> effectivePackVersion(readFileVersion(c, tag), hasAsset(c, tag) ? readAssetVersion(c, tag) : 0));
+    }
+
     private static void markAutoInitDone(Context c) {
         c.getSharedPreferences(M3Data.PREFS, Context.MODE_PRIVATE)
                 .edit().putBoolean(KEY_AUTO_INIT_DONE, true).apply();
@@ -557,7 +584,7 @@ public final class M3Lang {
                 false,
                 savedTag(ctx),
                 systemLocale(),
-                installedTags(ctx),
+                upToDateInstalledTags(ctx),
                 lastAutoAttemptMs(ctx),
                 now,
                 () -> setLastAutoAttemptMs(ctx, now),
