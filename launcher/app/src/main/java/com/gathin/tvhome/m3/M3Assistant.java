@@ -88,7 +88,7 @@ final class M3Assistant {
             adb.shell("settings put secure accessibility_enabled 1");
             for (int i = 0; i < 40 && !HomeKeyService.isRunning(); i++) Thread.sleep(200);
             if (!HomeKeyService.isRunning()) throw new Refused(M3Lang.t("The Home button helper didn't start, so nothing was "
-                    + "switched on. Turn on \u201cM3 Home button\u201d in Accessibility and try again."));
+                    + "switched on. Turn on \u201cMergd button\u201d in Accessibility and try again."));
             reloadHelper();
             adb.shell("pm enable --user 0 " + GOOGLE_HOME);
             if (!on(c)) throw new Refused("The TV didn't let Google's launcher be turned on.");
@@ -110,7 +110,7 @@ final class M3Assistant {
         adb.shell("pm disable-user --user 0 " + GOOGLE_HOME);
         if (!M3Setup.lastLine(adb.shell(HOME_QUERY)).startsWith(pkg + "/")) {   // Home would be left to nothing
             adb.shell("pm enable --user 0 " + GOOGLE_HOME);
-            throw new Refused("Home didn't move to M3 Home, so Google's launcher stays on.");
+            throw new Refused("Home didn't move to Mergd, so Google's launcher stays on.");
         }
         if (on(c)) throw new Refused("The TV didn't let Google's launcher be turned off.");
     }

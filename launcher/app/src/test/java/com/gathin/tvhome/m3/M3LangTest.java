@@ -95,8 +95,8 @@ public class M3LangTest {
     @Test
     public void updateFlowKeysTranslateInJapaneseAndDoubleWrappingIsIdempotent() throws Exception {
         withActiveMap(loadJaPack(), () -> {
-            String help = M3Lang.t("You have M3 Home {0}. Updates come from its releases on GitHub. Your settings stay.", "2.0.0");
-            assertFalse(help.contains("You have M3 Home"));
+            String help = M3Lang.t("You have Mergd {0}. Updates come from its releases on GitHub. Your settings stay.", "2.0.0");
+            assertFalse(help.contains("You have Mergd"));
             assertTrue(help.contains("2.0.0"));
             assertEquals(help, M3Lang.t(help));
 

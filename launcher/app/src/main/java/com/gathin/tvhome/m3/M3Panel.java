@@ -1000,7 +1000,7 @@ public final class M3Panel extends Activity {
             });
             setOnClickListener(v -> {
                 if (!ScreenDim.available()) {
-                    Toast.makeText(getContext(), M3Lang.t("Enable M3 Home button accessibility service"), Toast.LENGTH_SHORT).show();
+                    Toast.makeText(getContext(), M3Lang.t("Enable Mergd button accessibility service"), Toast.LENGTH_SHORT).show();
                     return;
                 }
                 if (wide) {

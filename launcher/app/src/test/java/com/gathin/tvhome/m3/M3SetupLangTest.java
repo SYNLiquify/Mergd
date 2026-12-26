@@ -21,14 +21,14 @@ public class M3SetupLangTest {
             "Continue watching, title pages and playback open in Nuvio, which isn't on this TV yet. Install the Google Play version, the one from Nuvio's GitHub, or a fork, then check again. Without it, the top of Home shows suggestions only.",
             "Which apps do you watch Live TV in? Each gets a card on the Live tab. Pick any number, or none, then press Left for Next.",
             "Your Xperience add-on picks the movies and shows on For you, and powers search. Paste your add-on's link: it ends in /manifest.json. Tip: the Google TV app on your phone has a keyboard, so you can paste it from there.",
-            "Turn on \u201cM3 Home button\u201d in Accessibility. No developer mode. The TV's own home may flash for a moment at start-up, and some updates switch the helper off.",
-            "Needs Developer options once, then USB debugging on. M3 Home asks the TV itself to make it Home (you press Allow) and switches debugging off again.",
+            "Turn on \u201cMergd button\u201d in Accessibility. No developer mode. The TV's own home may flash for a moment at start-up, and some updates switch the helper off.",
+            "Needs Developer options once, then USB debugging on. Mergd asks the TV itself to make it Home (you press Allow) and switches debugging off again.",
             "The TV's own launcher still answers Home; the Home button helper (option A) can take it from there.",
             "Setup is done with it. Leaving debugging on lets anything on your network ask to control the TV.",
-            "This TV only offers Wireless debugging with a pairing code, which M3 Home can't use. Use the Home button helper instead.",
+            "This TV only offers Wireless debugging with a pairing code, which Mergd can't use. Use the Home button helper instead.",
             "Couldn't reach the TV's debugging. Turn on Developer options (Settings \u203a System \u203a About \u203a press Build seven times), then USB debugging, and try again.",
             "To change the top left button, hold OK on it. To run setup again, hold OK on the settings button.",
-            "The Home button helper didn't start, so nothing was switched on. Turn on \u201cM3 Home button\u201d in Accessibility and try again.",
+            "The Home button helper didn't start, so nothing was switched on. Turn on \u201cMergd button\u201d in Accessibility and try again.",
             "On this TV, turning off Google's launcher can break the remote's app buttons, so it stays on."
     };
 

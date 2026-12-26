@@ -215,7 +215,7 @@ final class M3Update {
             try {
                 if (p == null || !c.getPackageName().equals(p.packageName)
                         || code(p) <= code(pm.getPackageInfo(c.getPackageName(), 0)))
-                    throw new Failed("The download isn't a newer M3 Home for this TV, so it wasn't installed.");
+                    throw new Failed("The download isn't a newer Mergd for this TV, so it wasn't installed.");
             } catch (PackageManager.NameNotFoundException e) {
                 throw new IOException(e);
             }
@@ -256,7 +256,7 @@ final class M3Update {
                     said.accept("The update wasn't installed.");
                 } else if (status == PackageInstaller.STATUS_FAILURE_CONFLICT
                         || status == PackageInstaller.STATUS_FAILURE_INCOMPATIBLE) {
-                    said.accept("Android refused the update: this copy of M3 Home was built or signed differently.");
+                    said.accept("Android refused the update: this copy of Mergd was built or signed differently.");
                 } else if (status != PackageInstaller.STATUS_SUCCESS) {
                     said.accept("Android couldn't install the update.");
                 }

@@ -262,7 +262,7 @@ public class M3Setup extends Activity {
     private void show(int s) {
         homeDone = getIntent().getIntExtra(EXTRA_STEP, WELCOME) != HOME && getPackageName().equals(homePackage());
         if (s == HOME && homeDone) {
-            homeResult = "M3 Home is the TV's Home.";
+            homeResult = "Mergd is the TV's Home.";
             s = step == DONE ? XPERIENCE : DONE;
         }
         step = s;
@@ -281,7 +281,7 @@ public class M3Setup extends Activity {
     // ------------------------------------------------------------------ steps
 
     private void welcome() {
-        page(null, "Welcome to\nM3 Home", homeDone
+        page(null, "Welcome to\nMergd", homeDone
                 ? "Three questions and your TV is ready: Nuvio, your Live TV apps and your Xperience link."
                 : "A few questions and your TV is ready: where your shows come from, which apps have Live TV, and how "
                 + "the remote's Home button finds this screen. About two minutes.",
@@ -483,20 +483,20 @@ public class M3Setup extends Activity {
 
     private void home() {
         boolean real = getPackageName().equals(homePackage()), helper = helperOn();
-        rowsPage(stepChip(4), "The Home\nbutton", "Choose how the remote's Home button reaches M3 Home.",
+        rowsPage(stepChip(4), "The Home\nbutton", "Choose how the remote's Home button reaches Mergd.",
                 R.drawable.m3_ic_settings);
         body.setMinLines(6);                          // each option's text is its own length: the button stays put
         rows.section("Choose one");
         homeRow(R.drawable.m3_ic_open, "A  ·  Home button helper", helper ? "On" : "Easiest",
-                "Turn on “M3 Home button” in Accessibility. No developer mode. The TV's own home may flash for a "
+                "Turn on “Mergd button” in Accessibility. No developer mode. The TV's own home may flash for a "
                         + "moment at start-up, and some updates switch the helper off.", this::useHelper);
         homeRow(R.drawable.m3_ic_settings, "B  ·  The real Home", real ? "Set" : "Most reliable",
-                "Needs Developer options once, then USB debugging on. M3 Home asks the TV itself to make it Home "
+                "Needs Developer options once, then USB debugging on. Mergd asks the TV itself to make it Home "
                         + "(you press Allow) and switches debugging off again.", this::useAdb);
-        if (real) status("M3 Home is this TV's Home.", false);
+        if (real) status("Mergd is this TV's Home.", false);
         else if (helper) status("The Home button helper is on.", false);
         pill(real || helper ? "Next" : "Skip for now", real || helper ? R.drawable.m3_ic_next : 0, () -> {
-            if (homeResult == null) homeResult = real ? "M3 Home is the TV's Home." : helper
+            if (homeResult == null) homeResult = real ? "Mergd is the TV's Home." : helper
                     ? "The Home button helper sends Home here." : "Home isn't set up yet: run setup again any time.";
             show(DONE);
         });
@@ -516,7 +516,7 @@ public class M3Setup extends Activity {
         homeResult = "The Home button helper sends Home here.";
         try {
             startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS));
-            status("Turn on “M3 Home button”, then come back with Back.", false);
+            status("Turn on “Mergd button”, then come back with Back.", false);
         } catch (RuntimeException e) {
             status("This TV has no Accessibility page to open. Look in Settings › Device Preferences.", true);
         }
@@ -536,7 +536,7 @@ public class M3Setup extends Activity {
                 adb.shell("cmd notification allow_listener " + pkg + "/" + MediaListener.class.getName());
                 // Smoother from the next start. Before it is Home: Android 14 compiles the Home app only as far as it has
                 // been used, which on a new install is not at all.
-                ui(() -> status("Getting M3 Home ready to run smoothly…", false));
+                ui(() -> status("Getting Mergd ready to run smoothly…", false));
                 adb.shell("timeout 20 cmd package compile -m speed -f " + pkg);   // LocalAdb gives up after 30 s
                 adb.shell("cmd package set-home-activity --user 0 " + comp);
                 String home = lastLine(adb.shell(
@@ -545,21 +545,21 @@ public class M3Setup extends Activity {
                     // The TV's own launcher still wins (Google TV's does): turning it off is the person's call.
                     String stock = home.contains("/") ? home.substring(0, home.indexOf('/')) : stockHome();
                     boolean off = !stock.isEmpty() && ask("Turn off " + label(stock) + "?",
-                            "The TV's own launcher still answers the Home button. Turn it off so M3 Home can? To bring "
+                            "The TV's own launcher still answers the Home button. Turn it off so Mergd can? To bring "
                                     + "it back: Settings › Apps › See all apps › Show system apps › " + label(stock)
-                                    + " › Enable. Do that before uninstalling M3 Home.", "Turn it off", "Keep it");
+                                    + " › Enable. Do that before uninstalling Mergd.", "Turn it off", "Keep it");
                     if (off) {
                         adb.shell("pm disable-user --user 0 " + stock);
                         home = lastLine(adb.shell(
                                 "cmd package resolve-activity --brief -a android.intent.action.MAIN -c android.intent.category.HOME"));
                         if (!home.startsWith(pkg + "/")) {     // Home would be left to nothing: put it back
                             adb.shell("pm enable " + stock);
-                            throw new IOException("Home didn't move to M3 Home, so the TV's launcher is back on.");
+                            throw new IOException("Home didn't move to Mergd, so the TV's launcher is back on.");
                         }
                     }
                 }
                 boolean set = home.startsWith(pkg + "/");
-                homeResult = set ? "M3 Home is the TV's Home." : "The TV's own launcher still answers Home; the "
+                homeResult = set ? "Mergd is the TV's Home." : "The TV's own launcher still answers Home; the "
                         + "Home button helper (option A) can take it from there.";
                 if (ask("Turn debugging off?", "Setup is done with it. Leaving debugging on lets anything on your "
                         + "network ask to control the TV.", "Turn it off", "Leave it on")) {
@@ -568,7 +568,7 @@ public class M3Setup extends Activity {
                 }
                 ui(() -> { busy = false; show(HOME); });
             } catch (LocalAdb.TlsOnly e) {
-                fail("This TV only offers Wireless debugging with a pairing code, which M3 Home can't use. "
+                fail("This TV only offers Wireless debugging with a pairing code, which Mergd can't use. "
                         + "Use the Home button helper instead.");
             } catch (ConnectException e) {
                 fail("Couldn't reach the TV's debugging. Turn on Developer options (Settings › System › About › "

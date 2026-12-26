@@ -291,7 +291,7 @@ public final class M3Lang {
     private static final String KEY_PACK_VERSION = "_pack_version";
     static final int MIN_PACK_VERSION = 2;
     public static final String MSG_OUTDATED_PACK =
-            "This language pack is outdated on the server. Update M3 Home or try again later.";
+            "This language pack is outdated on the server. Update Mergd or try again later.";
     private static volatile String lastInstallError = null;
 
     /** Last install failure message key (pass through M3Lang.t()), or null if the last install succeeded. */

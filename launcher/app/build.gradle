@@ -13,8 +13,8 @@ android {
         applicationId providers.gradleProperty('launcherApplicationId').getOrElse('com.gathin.tvhome')
         minSdk 26
         targetSdk 34
-        versionCode 31
-        versionName '1.0.1'   // Mergd 1.0.1; built on cleanyourtv's launcher 3.7
+        versionCode 32
+        versionName '1.1.0'   // Mergd 1.1.0; built on cleanyourtv's launcher 3.7
         // BOOT_LISTING=1 (build-and-install): builds BootListing enabled, for Hisense's Launch Management (#3304).
         manifestPlaceholders = [
             bootListing: providers.gradleProperty('bootListing').getOrElse('false'),
@@ -43,7 +43,7 @@ android {
         general {
             initWith release
             matchingFallbacks = ['release']
-            manifestPlaceholders = [launcherLabel: providers.gradleProperty('launcherLabel').getOrElse('M3 Home')]
+            manifestPlaceholders = [launcherLabel: providers.gradleProperty('launcherLabel').getOrElse('Mergd')]
         }
     }
 

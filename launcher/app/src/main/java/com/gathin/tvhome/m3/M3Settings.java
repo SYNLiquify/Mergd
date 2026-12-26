@@ -163,7 +163,7 @@ public class M3Settings extends Activity {
         root.addView(left, lp);
 
         TextView chip = text(8.5f, M3Style.flex(650, 100), M3Style.onSurface);
-        chip.setText("M3 HOME");
+        chip.setText("Mergd");
         chip.setLetterSpacing(.04f);
         chip.setPadding(u(8), u(3), u(8), u(3));
         chip.setBackground(M3Style.round(M3Style.tertiaryContainer, 6));
@@ -507,8 +507,8 @@ public class M3Settings extends Activity {
                     : "Movies and shows from your Xperience add-on.", r[0], true);
 
         section("Movies & Shows");
-        choice(R.drawable.m3_ic_movie, "Row order", "M3 Home's picks first, or your add-on's own order.",
-                new String[]{"M3 Home's picks first", "Add-on's order"},
+        choice(R.drawable.m3_ic_movie, "Row order", "Mergd's picks first, or your add-on's own order.",
+                new String[]{"Mergd's picks first", "Add-on's order"},
                 M3Data.opt(this, "addon_order", false) ? 1 : 0, i -> M3Data.setOpt(this, "addon_order", i == 1));
         rows.round();
         lockRightPaneFocus();
@@ -772,7 +772,7 @@ public class M3Settings extends Activity {
             catch (Exception ignored) { }
         }, null);
         row(R.drawable.m3_ic_picture, "Use Clock as TV screensaver", isClockActive && dreamEnabled ? "Active" : "Not active",
-                "Sets M3 Home's Clock as Android TV's system screensaver.", () -> {
+                "Sets Mergd's Clock as Android TV's system screensaver.", () -> {
             try {
                 android.provider.Settings.Secure.putString(getContentResolver(), "screensaver_components",
                         getPackageName() + "/.ClockDream");
@@ -923,7 +923,7 @@ public class M3Settings extends Activity {
     }
 
     private void showCatStorage(boolean focusRight) {
-        clear(MAIN, "Storage", "Breakdown of what M3 Home stores on your TV, plus one-click cache clean-up.");
+        clear(MAIN, "Storage", "Breakdown of what Mergd stores on your TV, plus one-click cache clean-up.");
 
         // RELaunch-style segmented storage breakdown card in previewSlot
         previewSlot.removeAllViews();
@@ -938,7 +938,7 @@ public class M3Settings extends Activity {
         LinearLayout header = new LinearLayout(this);
         header.setGravity(Gravity.CENTER_VERTICAL);
         TextView hTitle = text(13, M3Style.flex(750, 104), M3Style.onSurface);
-        hTitle.setText("M3 Home");
+        hTitle.setText("Mergd");
         header.addView(hTitle, new LinearLayout.LayoutParams(0, -2, 1));
         TextView totalTv = text(12, M3Style.flex(700, 100), M3Style.primary);
         totalTv.setText(M3Lang.t("Calculating\u2026"));
@@ -1096,7 +1096,7 @@ public class M3Settings extends Activity {
                 this::showLanguages, null);
 
         section("Setup & TV");
-        row(R.drawable.m3_ic_settings, "Home button", null, "How the remote's Home button reaches M3 Home.",
+        row(R.drawable.m3_ic_settings, "Home button", null, "How the remote's Home button reaches Mergd.",
                 () -> startActivity(new Intent(this, M3Setup.class).putExtra(M3Setup.EXTRA_STEP, M3Setup.STEP_HOME)), null);
         row(R.drawable.m3_ic_play, "Run setup again", null, "The first-run setup: Nuvio, Live TV apps, Xperience and the Home button.",
                 () -> startActivity(new Intent(this, M3Setup.class)), null);
@@ -1800,7 +1800,7 @@ public class M3Settings extends Activity {
     private void showInstalledLanguages() {
         clear(LANG_STORAGE, "Downloaded languages", "English is built in. Click any downloaded language pack below to delete it and free storage.");
         section("Built-in");
-        row(R.drawable.m3_ic_font, "English", "Built-in", "Always included in M3 Home.", () -> { }, null);
+        row(R.drawable.m3_ic_font, "English", "Built-in", "Always included in Mergd.", () -> { }, null);
         Set<String> have = M3Lang.installedTags(this);
         if (!have.isEmpty()) {
             section("Downloaded (" + have.size() + ")");
@@ -2147,7 +2147,7 @@ public class M3Settings extends Activity {
     }
 
     private void updateRow(String name, String value) {
-        row(R.drawable.m3_ic_info, name, value, "Looks on GitHub for a newer M3 Home, and offers to install it.",
+        row(R.drawable.m3_ic_info, name, value, "Looks on GitHub for a newer Mergd, and offers to install it.",
                 () -> { mainFocus = focusedIndex(); showUpdate("Checking\u2026", null); checkUpdate(); }, null);
     }
 
@@ -2169,7 +2169,7 @@ public class M3Settings extends Activity {
         if (inputs) topLeftRow(M3Data.TL_INPUTS, R.drawable.m3_ic_input, "Inputs", "The TV's HDMI inputs, with the names "
                 + "of what is plugged in.", pick);
         topLeftRow(M3Data.TL_QUICK, R.drawable.m3_ic_quick, "Quick actions", "Sleep, Screensaver, Bluetooth and Wi-Fi. "
-                + "Sleep shows when M3 Home's button helper is on in Accessibility.", pick);
+                + "Sleep shows when Mergd's button helper is on in Accessibility.", pick);
         topLeftRow(M3Data.TL_NONE, R.drawable.m3_ic_stop, "Hidden", "No button: the tabs move to the left.", pick);
         section("Open an app");
         Set<String> apps = new LinkedHashSet<>();
@@ -2381,7 +2381,7 @@ public class M3Settings extends Activity {
             } catch (M3Assistant.Refused e) {
                 said = e.getMessage();
             } catch (LocalAdb.TlsOnly e) {
-                said = "This TV only offers Wireless debugging with a pairing code, which M3 Home can't use.";
+                said = "This TV only offers Wireless debugging with a pairing code, which Mergd can't use.";
             } catch (java.net.ConnectException e) {
                 said = "This needs USB debugging. Turn on Developer options (Settings \u203a System \u203a About \u203a press Build "
                         + "seven times), then USB debugging, and try again.";
@@ -2401,12 +2401,12 @@ public class M3Settings extends Activity {
 
     /** release: a newer one that can be installed from here, or null. */
     private void showUpdate(String message, M3Update.Release release) {
-        clear(UPDATE, "Updates", M3Lang.t("You have M3 Home {0}. Updates come from its releases on GitHub. Your settings stay.", M3Update.installed(this)));
+        clear(UPDATE, "Updates", M3Lang.t("You have Mergd {0}. Updates come from its releases on GitHub. Your settings stay.", M3Update.installed(this)));
         status.setText(M3Lang.t(message));
-        section("M3 Home");
+        section("Mergd");
         if (release != null) row(R.drawable.m3_ic_open, M3Lang.t("Install version {0}", release.version), null, "Downloads it, then "
-                + "Android asks you to confirm. The first time, it may ask you to allow M3 Home to install apps. If the "
-                + "Home button stops working afterwards, turn on \u201cM3 Home button\u201d in Accessibility.",
+                + "Android asks you to confirm. The first time, it may ask you to allow Mergd to install apps. If the "
+                + "Home button stops working afterwards, turn on \u201cMergd button\u201d in Accessibility.",
                 () -> installUpdate(release), null);
         row(R.drawable.m3_ic_search, "Check again", null, null, () -> { status.setText(M3Lang.t("Checking\u2026")); checkUpdate(); }, null);
         focusRow(0);
@@ -2547,7 +2547,7 @@ public class M3Settings extends Activity {
     private void showWeather(List<M3Weather.Place> found) {
         boolean on = M3Weather.on(this);
         clear(WEATHER, "Weather", (on ? M3Lang.t("Showing the weather for {0}.", M3Weather.place(this)) + "\n\n" : "")
-                + M3Lang.t("Type your town, then pick it from the list. Your town goes to Open-Meteo.com, a free weather service, which M3 Home asks about once an hour while Home is on screen. Nothing else is sent."));
+                + M3Lang.t("Type your town, then pick it from the list. Your town goes to Open-Meteo.com, a free weather service, which Mergd asks about once an hour while Home is on screen. Nothing else is sent."));
         EditText field = field(on ? "Another town" : "Your town", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_WORDS);
         Runnable search = () -> {
             String q = field.getText().toString().trim();

@@ -19,7 +19,7 @@ import android.widget.Toast;
 public final class M3UpdateReceiver extends BroadcastReceiver {
     private static final String KEY_LAST_UPDATE = "last_update_seen", KEY_PENDING_TOAST = "pending_update_toast";
     static final String KEY_PENDING_BANNER_MSG = "pending_toast_msg";
-    static final String UPDATE_MSG = "M3 Home updated \u2014 you can return to Home now!";
+    static final String UPDATE_MSG = "Mergd updated \u2014 you can return to Home now!";
 
     @Override
     public void onReceive(Context context, Intent intent) {
