@@ -263,11 +263,12 @@ public final class M3Panel extends Activity {
     private void tileGrid() {
         java.util.Set<String> hidden = PanelButtons.hidden(this);
         for (String id : PanelButtons.here(this)) if (!hidden.contains(id) && !PanelButtons.needsHelper(id)) button(id);
+        boolean themed = PanelButtons.themedApps(this);
         for (String pkg : PanelButtons.apps(this)) {
             Intent launch = M3Data.launchIntent(this, pkg);
             if (launch == null) continue;
             Drawable appIc = M3Data.appIcon(this, pkg);
-            Tile t = new Tile(this, R.drawable.m3_ic_apps, appIc, M3Data.appLabel(this, pkg), () -> "App", () -> false);
+            Tile t = new Tile(this, R.drawable.m3_ic_apps, appIc, themed, M3Data.appLabel(this, pkg), () -> "App", () -> false);
             t.setOnClickListener(v -> { open(launch); finish(); });
             tiles.add(t);
         }
@@ -297,6 +298,10 @@ public final class M3Panel extends Activity {
             case PanelButtons.CAPTIONS: tile(icon, name, () -> cc.isEnabled() ? "On" : "Off", cc::isEnabled, this::captions); break;
             case PanelButtons.TIMER: tile(icon, name, SleepTimer::status, SleepTimer::on, () -> SleepTimer.step(this)); break;
             case PanelButtons.SCREENSAVER: tile(icon, name, () -> "Start now", () -> false, () -> leaveThen("screensaver")); break;
+            case PanelButtons.MANAGE_APPS: tile(icon, name, () -> "Manage apps", () -> false, () -> open(new Intent(Settings.ACTION_MANAGE_APPLICATIONS_SETTINGS))); break;
+            case PanelButtons.STORAGE: tile(icon, name, () -> "Free space", () -> false, () -> open(new Intent(Settings.ACTION_INTERNAL_STORAGE_SETTINGS))); break;
+            case PanelButtons.INPUTS: tile(icon, name, () -> "HDMI & sources", () -> false, () -> open(new Intent(this, M3Home.class).setAction(M3Home.ACTION_INPUTS))); break;
+            case PanelButtons.ACCESSIBILITY: tile(icon, name, () -> "Services", () -> false, () -> open(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))); break;
             default: tile(icon, name, () -> "Standby", () -> false, () -> leaveThen("sleep"));
         }
     }
@@ -474,27 +479,35 @@ public final class M3Panel extends Activity {
         private float at;
         private ValueAnimator anim;
 
-        private final boolean customIcon;
+        private final boolean customIcon, themedCustom;
 
         Tile(Context c, int res, String label, java.util.function.Supplier<String> status,
              java.util.function.BooleanSupplier state) {
-            this(c, res, null, label, status, state);
+            this(c, res, null, false, label, status, state);
         }
 
-        Tile(Context c, int res, Drawable appDrawable, String label, java.util.function.Supplier<String> status,
+        Tile(Context c, int res, Drawable appDrawable, boolean themed, String label, java.util.function.Supplier<String> status,
              java.util.function.BooleanSupplier state) {
             super(c);
             this.status = status;
             this.state = state;
             this.customIcon = appDrawable != null;
+            this.themedCustom = customIcon && themed;
             setGravity(Gravity.CENTER_VERTICAL);
             setPadding(u(8), 0, u(10), 0);
             setBackground(back);
             icon = new ImageView(c);
             if (customIcon) {
-                icon.setImageDrawable(appDrawable);
-                icon.setPadding(u(4), u(4), u(4), u(4));
+                Drawable d = appDrawable.mutate();
+                icon.setImageDrawable(d);
+                icon.setPadding(u(themed ? 7 : 4), u(themed ? 7 : 4), u(themed ? 7 : 4), u(themed ? 7 : 4));
                 icon.setScaleType(ImageView.ScaleType.FIT_CENTER);
+                icon.setOutlineProvider(new android.view.ViewOutlineProvider() {
+                    @Override public void getOutline(View v, android.graphics.Outline o) {
+                        o.setOval(0, 0, v.getWidth(), v.getHeight());
+                    }
+                });
+                icon.setClipToOutline(true);
             } else {
                 icon.setImageResource(res);
                 icon.setPadding(u(9), u(9), u(9), u(9));
@@ -539,7 +552,14 @@ public final class M3Panel extends Activity {
             ring.radius = radius;
             ring.invalidateSelf();
             blob.set(mix(M3Style.secondaryContainer, M3Style.onPrimary, t), .08f * at, 90 * at);
-            if (!customIcon) icon.setImageTintList(ColorStateList.valueOf(mix(M3Style.onSecondaryContainer, M3Style.primary, t)));
+            if (!customIcon || themedCustom) {
+                int tint = mix(M3Style.onSecondaryContainer, M3Style.primary, t);
+                if (themedCustom) {
+                    icon.setColorFilter(tint, android.graphics.PorterDuff.Mode.SRC_IN);
+                } else {
+                    icon.setImageTintList(ColorStateList.valueOf(tint));
+                }
+            }
             name.setTextColor(mix(M3Style.onSurface, M3Style.onPrimary, t));
             note.setTextColor(mix(M3Style.onSurfaceVar, M3Style.onPrimary, t));
         }

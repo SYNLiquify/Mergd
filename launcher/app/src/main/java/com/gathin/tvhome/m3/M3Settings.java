@@ -40,11 +40,11 @@ public class M3Settings extends Activity {
 
     private static final int MAIN = 0, LIVE_APPS = 1, XPERIENCE = 2, TOP_LEFT = 3, ASSISTANT = 4, UPDATE = 5,
             HOME_APPS = 6, WEATHER = 7, PANEL_APPS = 9, SEARCH_PAGE = 10;
-    private static final int CAT_HOME = 0, CAT_LOOK = 1, CAT_WEATHER = 2, CAT_SCREENSAVER = 3,
-            CAT_QUICK = 4, CAT_SOURCES = 5, CAT_STORAGE = 6, CAT_SYSTEM = 7;
-    private static final String[] CAT_NAMES = {"Home", "Look", "Clock & Weather", "Screensaver", "Quick settings", "Sources & Live TV", "Storage", "System"};
+    private static final int CAT_HOME = 0, CAT_LOOK = 1, CAT_APPS = 2, CAT_WEATHER = 3, CAT_SCREENSAVER = 4,
+            CAT_QUICK = 5, CAT_SOURCES = 6, CAT_STORAGE = 7, CAT_SYSTEM = 8;
+    private static final String[] CAT_NAMES = {"Home", "Look", "Apps", "Clock & Weather", "Screensaver", "Quick settings", "Sources & Live TV", "Storage", "System"};
     private static final int[] CAT_ICONS = {
-            R.drawable.m3_ic_apps, R.drawable.m3_ic_tune, R.drawable.m3_wx_partly,
+            R.drawable.m3_ic_open, R.drawable.m3_ic_tune, R.drawable.m3_ic_apps, R.drawable.m3_wx_partly,
             R.drawable.m3_ic_picture, R.drawable.m3_ic_quick, R.drawable.m3_ic_live, R.drawable.m3_ic_delete, R.drawable.m3_ic_settings};
     /** Opens at the top left button's choices (holding OK on it). */
     static final String EXTRA_TOP_LEFT = "top_left";
@@ -413,6 +413,7 @@ public class M3Settings extends Activity {
         switch (cat) {
             case CAT_HOME: showCatHome(focusRight); break;
             case CAT_LOOK: showCatLook(focusRight); break;
+            case CAT_APPS: showCatApps(focusRight); break;
             case CAT_WEATHER: showCatWeatherHero(focusRight); break;
             case CAT_SCREENSAVER: showCatScreensaver(focusRight); break;
             case CAT_QUICK: showPanel(null, focusRight); break;
@@ -526,6 +527,41 @@ public class M3Settings extends Activity {
         if (focusRight) focusRightPane();
     }
 
+    private void showCatApps(boolean focusRight) {
+        clear(MAIN, "Apps", "Manage your Home apps row, app icon style, Quick Settings shortcuts, and Android TV apps.");
+        section("Home Row");
+        int home = M3Data.homeApps(this).size();
+        row(R.drawable.m3_ic_apps, "Your apps on For you", home == 1 ? "1 app" : home + " apps",
+                "Pick which apps appear in the top row of For you.", this::showHomeApps, null);
+        choice(R.drawable.m3_ic_tune, "App icon style", "Wide banners or round icons on For you. The Apps tab keeps banners.",
+                new String[]{"Banners", "Circles"}, M3Data.opt(this, "circle_apps", false) ? 1 : 0,
+                i -> M3Data.setOpt(this, "circle_apps", i == 1));
+        row(R.drawable.m3_ic_move, "Reset app order", null,
+                "Restores default app ordering across Home and the Apps tab.", () -> {
+            M3Data.resetAppOrder(this);
+            status.setText("App order reset.");
+        }, null);
+
+        section("Custom Quick Settings Apps");
+        List<String> pinned = PanelButtons.apps(this);
+        row(R.drawable.m3_ic_quick, "Pinned Quick Settings apps", pinned.isEmpty() ? "None" : pinned.size() + " of " + PanelButtons.MAX_APPS,
+                "Choose up to " + PanelButtons.MAX_APPS + " apps to launch directly from Quick Settings.",
+                this::showPanelApps, null);
+        toggle(R.drawable.m3_ic_tune, "Themed & rounded app icons",
+                "Rounds pinned app icons and tints them to match your active Material 3 theme colour.",
+                PanelButtons.THEMED_APPS, true);
+
+        section("Android TV");
+        row(R.drawable.m3_ic_settings, "Manage all installed apps", null,
+                "Opens Android TV's Apps screen to force stop, clear data, or uninstall any app.", () -> {
+            try { startActivity(new Intent(android.provider.Settings.ACTION_MANAGE_APPLICATIONS_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); }
+            catch (Exception ignored) { }
+        }, null);
+        rows.round();
+        lockRightPaneFocus();
+        if (focusRight) focusRightPane();
+    }
+
     private void showCatWeatherHero(boolean focusRight) {
         clear(MAIN, "Clock & Weather", "Clock format, live weather next to the clock, temperature units, and city selection.");
         section("Clock");
@@ -631,27 +667,29 @@ public class M3Settings extends Activity {
             {"Rotating suggestions", "hero cinemeta nuvio movies shows", "0"},
             {"Turn pages automatically", "hero timer rotation interval", "0"},
             {"Now Playing", "music spotify podcasts media hero", "0"},
-            {"Your apps", "home row apps dock", "0"},
             {"Continue watching row", "nuvio watch next progress bar", "0"},
             {"Adaptive tile colors", "continue watching thumbnail color", "0"},
-            {"Reset app order", "apps sort default", "0"},
             {"Top of Home", "full screen backdrop card hero", "1"},
             {"Backdrop quality", "sharp balanced performance speed", "1"},
             {"Colours", "accent theme palette artwork", "1"},
             {"Font", "google sans flex roboto typography", "1"},
             {"Pure black background", "oled dark theme", "1"},
-            {"App icons on For you", "banners circles", "1"},
             {"Top left button", "inputs quick actions hidden", "1"},
-            {"Clock format", "12 hour 24 hour time", "2"},
-            {"Weather location & units", "temperature celsius fahrenheit city ip", "2"},
-            {"Screensaver position & size", "clock dream drifting glow oled", "3"},
-            {"Quick settings panel & Dimmer", "brightness overlay slider tiles reorder", "4"},
-            {"Add / pin app shortcuts", "quick settings apps favorite", "4"},
-            {"Xperience add-on", "catalog manifest stremio", "5"},
-            {"Nuvio", "player continue watching", "5"},
-            {"Live TV apps & channels", "tivimate sparkle iptv sports", "5"},
-            {"Storage & Cache cleaner", "free space mb clear image catalog cache", "6"},
-            {"Home button & Updates", "setup wizard github version android tv settings", "7"}
+            {"Your apps on For you", "home row apps dock", "2"},
+            {"App icon style", "banners circles", "2"},
+            {"Themed & rounded app icons", "quick settings tint theme custom apps", "2"},
+            {"Manage all installed apps", "uninstall force stop android tv apps", "2"},
+            {"Reset app order", "apps sort default", "2"},
+            {"Clock format", "12 hour 24 hour time", "3"},
+            {"Weather location & units", "temperature celsius fahrenheit city ip", "3"},
+            {"Screensaver position & size", "clock dream drifting glow oled", "4"},
+            {"Quick settings panel & Dimmer", "brightness overlay slider tiles reorder hidden", "5"},
+            {"Add / pin app shortcuts", "quick settings apps favorite custom", "5"},
+            {"Xperience add-on", "catalog manifest stremio", "6"},
+            {"Nuvio", "player continue watching", "6"},
+            {"Live TV apps & channels", "tivimate sparkle iptv sports", "6"},
+            {"Storage & Cache cleaner", "free space mb clear image catalog cache", "7"},
+            {"Home button & Updates", "setup wizard github version android tv settings", "8"}
     };
 
     private void showSearch() {
@@ -951,15 +989,15 @@ public class M3Settings extends Activity {
         });
         card.addView(dimView, miniLpH(6, 32));
 
-        // Interactive 2-column tile grid (ALL built-in buttons, hidden shown dimmed + pinned apps)
+        // Interactive 2-column tile grid (ONLY active built-in buttons + pinned apps; hidden ones live in the collection below!)
         List<View> miniTiles = new ArrayList<>();
         Set<String> hidden = PanelButtons.hidden(this);
         List<String> here = PanelButtons.here(this);
+        boolean themedApps = PanelButtons.themedApps(this);
         for (String id : here) {
-            if (PanelButtons.needsHelper(id)) continue;
-            boolean vis = !hidden.contains(id);
+            if (PanelButtons.needsHelper(id) || hidden.contains(id)) continue;
             boolean sel = id.equals(qsSelectedId);
-            View tv = miniTile(PanelButtons.icon(id), null, PanelButtons.name(id), vis, sel);
+            View tv = miniTile(PanelButtons.icon(id), null, false, PanelButtons.name(id), true, sel);
             tv.setTag(id);
             tv.setOnClickListener(v -> {
                 qsSelectedId = id;
@@ -972,7 +1010,7 @@ public class M3Settings extends Activity {
         for (String pkg : PanelButtons.apps(this)) {
             String appTag = "app:" + pkg;
             boolean sel = appTag.equals(qsSelectedId);
-            View tv = miniTile(R.drawable.m3_ic_apps, M3Data.appIcon(this, pkg), M3Data.appLabel(this, pkg), true, sel);
+            View tv = miniTile(R.drawable.m3_ic_apps, M3Data.appIcon(this, pkg), themedApps, M3Data.appLabel(this, pkg), true, sel);
             tv.setTag(appTag);
             tv.setOnClickListener(v -> {
                 qsSelectedId = appTag;
@@ -1032,13 +1070,13 @@ public class M3Settings extends Activity {
                 }), qsChipLp(false));
             } else {
                 String id = qsSelectedId;
-                boolean vis = !hidden.contains(id);
-                qsActionsBar.addView(qsActionChip(vis ? "Hide " + PanelButtons.name(id) : "Show " + PanelButtons.name(id), () -> {
+                qsActionsBar.addView(qsActionChip("Hide " + PanelButtons.name(id), () -> {
                     Set<String> h = PanelButtons.hidden(this);
-                    if (!h.remove(id)) h.add(id);
+                    h.add(id);
                     M3Data.setOpt(this, PanelButtons.HIDDEN, String.join(",", h));
-                    renderQuickPreview(id);
-                    lockRightPaneFocus();
+                    qsSelectedId = null;
+                    showPanel(null, true);
+                    status.setText(PanelButtons.name(id) + " moved to Hidden / Available panels.");
                 }), qsChipLp(false));
                 qsActionsBar.addView(qsActionChip("\u2039 Move earlier", () -> {
                     List<String> before = PanelButtons.order(this), after = PanelButtons.move(before, here, id, -1);
@@ -1142,7 +1180,7 @@ public class M3Settings extends Activity {
         return f;
     }
 
-    private LinearLayout miniTile(int icRes, android.graphics.drawable.Drawable appDrawable, String label, boolean visible, boolean selected) {
+    private LinearLayout miniTile(int icRes, android.graphics.drawable.Drawable appDrawable, boolean themedApp, String label, boolean visible, boolean selected) {
         LinearLayout t = new LinearLayout(this);
         t.setGravity(Gravity.CENTER_VERTICAL);
         t.setPadding(u(8), 0, u(10), 0);
@@ -1158,8 +1196,15 @@ public class M3Settings extends Activity {
         paintTile.run();
         ImageView ic = new ImageView(this);
         if (appDrawable != null) {
-            ic.setImageDrawable(appDrawable);
-            ic.setPadding(u(2), u(2), u(2), u(2));
+            ic.setImageDrawable(appDrawable.mutate());
+            ic.setPadding(u(themedApp ? 5 : 2), u(themedApp ? 5 : 2), u(themedApp ? 5 : 2), u(themedApp ? 5 : 2));
+            ic.setOutlineProvider(new android.view.ViewOutlineProvider() {
+                @Override public void getOutline(View v, android.graphics.Outline o) {
+                    o.setOval(0, 0, v.getWidth(), v.getHeight());
+                }
+            });
+            ic.setClipToOutline(true);
+            if (themedApp) ic.setColorFilter(M3Style.onSecondaryContainer, android.graphics.PorterDuff.Mode.SRC_IN);
         } else {
             ic.setImageResource(icRes);
             ic.setPadding(u(5), u(5), u(5), u(5));
@@ -1403,6 +1448,26 @@ public class M3Settings extends Activity {
         qsSelectedId = null;
         clear(MAIN, "Quick settings", "Navigate onto any tile or the Dimmer slider in the preview to toggle, reorder, or remove it.");
         renderQuickPreview(focus);
+        // Hidden / Available panels collection: disabled panels move here; click any to add it back!
+        Set<String> hidden = PanelButtons.hidden(this);
+        List<String> avail = new ArrayList<>();
+        for (String id : PanelButtons.here(this)) {
+            if (!PanelButtons.needsHelper(id) && hidden.contains(id)) avail.add(id);
+        }
+        if (!avail.isEmpty()) {
+            section("Hidden & available panels (" + avail.size() + ")");
+            for (String id : avail) {
+                row(PanelButtons.icon(id), PanelButtons.name(id), "+ Add",
+                        "Press OK to add " + PanelButtons.name(id) + " back into your Quick settings panel.", () -> {
+                    Set<String> h = PanelButtons.hidden(this);
+                    h.remove(id);
+                    M3Data.setOpt(this, PanelButtons.HIDDEN, String.join(",", h));
+                    showPanel(id, true);
+                    status.setText(PanelButtons.name(id) + " added to Quick settings.");
+                }, null);
+            }
+        }
+
         section("Options");
         boolean[] panelOn = {PanelButtons.on(this)};
         M3Switch panelSw = new M3Switch(this, panelOn[0]);
@@ -1413,14 +1478,25 @@ public class M3Settings extends Activity {
             renderQuickPreview();
             lockRightPaneFocus();
         }, null);
+        boolean[] thOn = {PanelButtons.themedApps(this)};
+        M3Switch thSw = new M3Switch(this, thOn[0]);
+        row(R.drawable.m3_ic_tune, "Themed & rounded app icons", null, thSw,
+                "Rounds custom app icons and tints them to match the current Material 3 theme colour.", () -> {
+            thOn[0] = !thOn[0];
+            M3Data.setOpt(this, PanelButtons.THEMED_APPS, thOn[0]);
+            thSw.set(thOn[0]);
+            renderQuickPreview();
+            lockRightPaneFocus();
+        }, null);
         List<String> pinned = PanelButtons.apps(this);
         row(R.drawable.m3_ic_apps, "Add / pin app shortcuts", pinned.isEmpty() ? "None" : pinned.size() + " of " + PanelButtons.MAX_APPS,
                 "Pin up to " + PanelButtons.MAX_APPS + " favorite apps directly inside Quick settings.",
                 this::showPanelApps, null);
-        row(R.drawable.m3_ic_move, "Reset layout", null, "Shows every button again, restores the dimmer slider, and clears pinned apps.", () -> {
-            M3Data.setOpt(this, PanelButtons.HIDDEN, "");
+        row(R.drawable.m3_ic_move, "Reset layout", null, "Restores default panels, keeps extra panels in Available, restores dimmer, and clears pinned apps.", () -> {
+            getSharedPreferences(M3Data.PREFS, MODE_PRIVATE).edit().remove(PanelButtons.HIDDEN).apply();
             M3Data.setOpt(this, PanelButtons.ORDER, "");
             M3Data.setOpt(this, PanelButtons.DIMMER, true);
+            M3Data.setOpt(this, PanelButtons.THEMED_APPS, true);
             PanelButtons.setApps(this, new ArrayList<>());
             qsSelectedId = null;
             showPanel(null, true);

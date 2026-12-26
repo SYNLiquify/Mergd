@@ -18,17 +18,24 @@ import java.util.Set;
  */
 public final class PanelButtons {
     static final String ON = "quick_panel", ORDER = "panel_order", HIDDEN = "panel_hidden",
-            DIMMER = "quick_dimmer", APPS = "panel_apps";
+            DIMMER = "quick_dimmer", APPS = "panel_apps", THEMED_APPS = "panel_themed_apps";
     static final int MAX_APPS = 6;
     static final String NETWORK = "network", BLUETOOTH = "bluetooth", PICTURE = "picture", SOUND = "sound",
-            CAPTIONS = "captions", TIMER = "timer", SCREENSAVER = "screensaver", OFF = "off";
-    static final List<String> ALL = Arrays.asList(NETWORK, BLUETOOTH, PICTURE, SOUND, CAPTIONS, TIMER, SCREENSAVER, OFF);
+            CAPTIONS = "captions", TIMER = "timer", SCREENSAVER = "screensaver", OFF = "off",
+            MANAGE_APPS = "manage_apps", STORAGE = "storage", INPUTS = "inputs", ACCESSIBILITY = "accessibility";
+    static final List<String> ALL = Arrays.asList(
+            NETWORK, BLUETOOTH, PICTURE, SOUND, CAPTIONS, TIMER, SCREENSAVER, OFF,
+            MANAGE_APPS, STORAGE, INPUTS, ACCESSIBILITY);
+    /** Extra panels start hidden by default so Quick Settings stays compact until the user enables them. */
+    private static final String DEFAULT_HIDDEN = MANAGE_APPS + "," + STORAGE + "," + INPUTS + "," + ACCESSIBILITY;
 
     private PanelButtons() { }
 
     static boolean on(Context c) { return M3Data.opt(c, ON, true); }
 
     static boolean dimmerOn(Context c) { return M3Data.opt(c, DIMMER, true); }
+
+    static boolean themedApps(Context c) { return M3Data.opt(c, THEMED_APPS, true); }
 
     static List<String> apps(Context c) {
         String saved = M3Data.optString(c, APPS);
@@ -73,7 +80,11 @@ public final class PanelButtons {
 
     static List<String> order(Context c) { return order(M3Data.optString(c, ORDER)); }
 
-    static Set<String> hidden(Context c) { return hidden(M3Data.optString(c, HIDDEN)); }
+    static Set<String> hidden(Context c) {
+        android.content.SharedPreferences p = c.getSharedPreferences(M3Data.PREFS, Context.MODE_PRIVATE);
+        String saved = p.contains(HIDDEN) ? p.getString(HIDDEN, "") : DEFAULT_HIDDEN;
+        return hidden(saved == null ? "" : saved);
+    }
 
     /** The buttons this TV can have, in the person's order, switched off ones too. */
     static List<String> here(Context c) {
@@ -116,6 +127,10 @@ public final class PanelButtons {
             case CAPTIONS: return "Captions";
             case TIMER: return "Sleep timer";
             case SCREENSAVER: return "Screensaver";
+            case MANAGE_APPS: return "Apps";
+            case STORAGE: return "Storage";
+            case INPUTS: return "Inputs";
+            case ACCESSIBILITY: return "Accessibility";
             default: return "Turn off";
         }
     }
@@ -129,6 +144,10 @@ public final class PanelButtons {
             case CAPTIONS: return R.drawable.m3_ic_captions;
             case TIMER: return R.drawable.m3_ic_timer;
             case SCREENSAVER: return R.drawable.m3_ic_picture;
+            case MANAGE_APPS: return R.drawable.m3_ic_apps;
+            case STORAGE: return R.drawable.m3_ic_delete;
+            case INPUTS: return R.drawable.m3_ic_input;
+            case ACCESSIBILITY: return R.drawable.m3_ic_person;
             default: return R.drawable.m3_ic_power;
         }
     }
