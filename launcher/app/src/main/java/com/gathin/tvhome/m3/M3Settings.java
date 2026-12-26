@@ -1512,7 +1512,7 @@ public class M3Settings extends Activity {
             LinearLayout clkCol = new LinearLayout(this);
             clkCol.setOrientation(LinearLayout.VERTICAL);
             TextView gr = text(5.5f, M3Style.flex(600, 100), M3Style.onSurfaceVar);
-            gr.setText("GOOD EVENING");
+            gr.setText(M3Lang.t("GOOD EVENING"));
             clkCol.addView(gr);
             TextView bigClk = text(16, M3Style.flex(850, 110), M3Style.onSurface);
             bigClk.setText(android.text.format.DateFormat.getTimeFormat(this).format(new java.util.Date()));
@@ -1520,7 +1520,7 @@ public class M3Settings extends Activity {
             top.addView(clkCol);
             top.addView(new View(this), new LinearLayout.LayoutParams(0, 1, 1));
             TextView setPill = text(6.5f, M3Style.flex(700, 100), M3Style.onSecondaryContainer);
-            setPill.setText("Settings");
+            setPill.setText(M3Lang.t("Settings"));
             setPill.setPadding(u(7), u(3), u(7), u(3));
             setPill.setBackground(M3Style.round(M3Style.secondaryContainer, 99));
             top.addView(setPill);
@@ -1617,7 +1617,7 @@ public class M3Settings extends Activity {
         int[] fgs = {M3Style.onPrimary, M3Style.onSecondaryContainer, M3Style.tertiaryContainer, M3Style.onSurface};
         for (int i = 0; i < 4; i++) {
             TextView sw = text(8.5f, M3Style.flex(700, 100), fgs[i]);
-            sw.setText(labels[i]);
+            sw.setText(M3Lang.t(labels[i]));
             sw.setGravity(Gravity.CENTER);
             android.graphics.drawable.GradientDrawable sg = M3Style.round(fills[i], 99);
             if (i == 3) sg.setStroke(u(1f), M3Style.outline);
@@ -1947,7 +1947,7 @@ public class M3Settings extends Activity {
         homeBox.addView(hTop, htp);
 
         TextView hTitle = text(13, M3Style.flex(900, 118), M3Style.onSurface);
-        hTitle.setText("Home Preview");
+        hTitle.setText(M3Lang.t("Home Preview"));
         FrameLayout.LayoutParams hlp = new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.START);
         hlp.setMargins(u(12), u(38), 0, 0);
         homeBox.addView(hTitle, hlp);
@@ -1976,7 +1976,7 @@ public class M3Settings extends Activity {
         qsBox.setBackground(qbg);
 
         TextView qHead = text(10, M3Style.flex(850, 110), M3Style.onSurface);
-        qHead.setText("Quick Settings");
+        qHead.setText(M3Lang.t("Quick Settings"));
         qsBox.addView(qHead);
 
         LinearLayout qRow1 = new LinearLayout(this);
@@ -2035,7 +2035,7 @@ public class M3Settings extends Activity {
         for (int i = 0; i < 4; i++) {
             String hex = String.format(java.util.Locale.ROOT, "#%06X", fills[i] & 0xFFFFFF);
             TextView sw = text(8, M3Style.flex(700, 100), fgs[i]);
-            sw.setText(labels[i] + "  " + hex);
+            sw.setText(M3Lang.t(labels[i]) + "  " + hex);
             sw.setGravity(Gravity.CENTER);
             android.graphics.drawable.GradientDrawable sg = M3Style.round(fills[i], 99);
             if (i == 3) sg.setStroke(u(1f), M3Style.outline);
