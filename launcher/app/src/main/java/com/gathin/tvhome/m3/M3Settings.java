@@ -992,24 +992,7 @@ public class M3Settings extends Activity {
         head.addView(tag);
         card.addView(head, new LinearLayout.LayoutParams(-1, -2));
 
-        // Volume slider bar (always shown, non-focusable)
-        card.addView(miniSlider(R.drawable.m3_ic_volume, 0.72f, "Volume", true, false), miniLpH(8, 32));
-
-        // Interactive Dimmer slider (click to toggle on/off!)
-        boolean dimOn = PanelButtons.dimmerOn(this);
-        int dim = com.gathin.tvhome.ScreenDim.level(this);
-        FrameLayout dimView = miniSlider(R.drawable.m3_ic_brightness, dimOn ? Math.max(0.28f, dim / 80f) : 0.18f,
-                dimOn ? (dim > 0 ? "Dimmer \u00b7 " + dim + "%" : "Dimmer \u00b7 On") : "Dimmer \u00b7 Hidden", dimOn, true);
-        dimView.setTag("dimmer");
-        dimView.setOnClickListener(v -> {
-            M3Data.setOpt(this, PanelButtons.DIMMER, !dimOn);
-            renderQuickPreview("dimmer");
-            lockRightPaneFocus();
-            status.setText(!dimOn ? "Dimmer slider enabled." : "Dimmer slider hidden.");
-        });
-        card.addView(dimView, miniLpH(6, 32));
-
-        // Interactive 2-column tile grid (ONLY active built-in buttons + pinned apps; hidden ones live in the collection below!)
+        // Unified 2-column grid: Volume, Dimmer, built-in tiles, AND custom apps in exact saved order!
         List<View> miniTiles = new ArrayList<>();
         Set<String> hidden = PanelButtons.hidden(this);
         List<String> here = PanelButtons.here(this);
@@ -1020,14 +1003,20 @@ public class M3Settings extends Activity {
             shownIds.add(id);
             boolean sel = id.equals(qsSelectedId);
             boolean moving = id.equals(qsMovingId);
-            View tv = miniTile(PanelButtons.icon(id), null, false, PanelButtons.name(id), true, sel, moving);
+            boolean isApp = PanelButtons.isApp(id);
+            boolean isSlider = PanelButtons.isSlider(id);
+            String label = PanelButtons.name(this, id);
+            android.graphics.drawable.Drawable appDr = isApp ? M3Data.appIcon(this, PanelButtons.appPkg(id)) : null;
+            float sliderFrac = PanelButtons.VOLUME.equals(id) ? 0.68f
+                    : PanelButtons.DIMMER_ID.equals(id) ? Math.max(0.25f, com.gathin.tvhome.ScreenDim.level(this) / 80f) : 0f;
+            View tv = miniTile(PanelButtons.icon(id), appDr, isApp && themedApps, label, true, sel, moving, isSlider ? sliderFrac : 0f, ol);
             tv.setTag(id);
             tv.setOnClickListener(v -> {
                 if (id.equals(qsMovingId)) {
                     qsMovingId = null;
                     renderQuickPreview(id);
                     lockRightPaneFocus();
-                    status.setText("Placed " + PanelButtons.name(id) + ".");
+                    status.setText("Placed " + label + ".");
                     return;
                 }
                 qsSelectedId = id;
@@ -1041,7 +1030,7 @@ public class M3Settings extends Activity {
                 qsMovingId = id;
                 renderQuickPreview(id);
                 lockRightPaneFocus();
-                status.setText("Moving " + PanelButtons.name(id) + " \u2014 use arrows, OK or Back to place.");
+                status.setText("Moving " + label + " \u2014 use arrows, OK or Back to place.");
                 return true;
             });
             if (moving) {
@@ -1062,22 +1051,8 @@ public class M3Settings extends Activity {
             }
             miniTiles.add(tv);
         }
-        for (String pkg : PanelButtons.apps(this)) {
-            String appTag = "app:" + pkg;
-            boolean sel = appTag.equals(qsSelectedId);
-            View tv = miniTile(R.drawable.m3_ic_apps, M3Data.appIcon(this, pkg), themedApps, M3Data.appLabel(this, pkg), true, sel, false);
-            tv.setTag(appTag);
-            tv.setOnClickListener(v -> {
-                qsSelectedId = appTag;
-                qsMovingId = null;
-                renderQuickPreview(appTag);
-                lockRightPaneFocus();
-                if (qsActionsBar != null && qsActionsBar.getChildCount() > 0) qsActionsBar.getChildAt(0).requestFocus();
-            });
-            miniTiles.add(tv);
-        }
 
-        View toFocus = "dimmer".equals(focusTag) ? dimView : null;
+        View toFocus = null;
         for (int i = 0; i < miniTiles.size(); i += 2) {
             LinearLayout r = new LinearLayout(this);
             r.setClipChildren(false);
@@ -1096,7 +1071,7 @@ public class M3Settings extends Activity {
                 lp1.leftMargin = u(7);
                 r.addView(rightTile, lp1);
             }
-            card.addView(r, miniLp(i == 0 ? 9 : 6));
+            card.addView(r, miniLp(i == 0 ? 8 : 6));
         }
 
         // Footer pills
@@ -1108,45 +1083,43 @@ public class M3Settings extends Activity {
         card.addView(foot, miniLp(10));
         wrap.addView(card, new LinearLayout.LayoutParams(u(430), -2));
 
-        // Inline action bar for the selected preview tile (RELaunch-style qsActions)
+        // Inline action bar for the selected preview tile (works uniformly for sliders, built-ins, and custom apps)
         qsActionsBar = new LinearLayout(this);
         qsActionsBar.setOrientation(LinearLayout.HORIZONTAL);
         qsActionsBar.setClipChildren(false);
         if (qsSelectedId != null) {
-            if (qsSelectedId.startsWith("app:")) {
-                String pkg = qsSelectedId.substring(4);
-                qsActionsBar.addView(qsActionChip("Remove " + M3Data.appLabel(this, pkg), () -> {
-                    List<String> apps = PanelButtons.apps(this);
-                    apps.remove(pkg);
-                    PanelButtons.setApps(this, apps);
+            String id = qsSelectedId;
+            boolean isApp = PanelButtons.isApp(id);
+            String label = PanelButtons.name(this, id);
+            qsActionsBar.addView(qsActionChip("Hide " + label, () -> {
+                if (isApp) {
+                    PanelButtons.removeApp(this, PanelButtons.appPkg(id));
                     qsSelectedId = null;
-                    renderQuickPreview("dimmer");
-                    lockRightPaneFocus();
-                    status.setText("Removed app shortcut.");
-                }), qsChipLp(false));
-            } else {
-                String id = qsSelectedId;
-                qsActionsBar.addView(qsActionChip("Hide " + PanelButtons.name(id), () -> {
+                    qsMovingId = null;
+                    showPanel(null, true);
+                    status.setText("Removed " + label + " (" + PanelButtons.apps(this).size() + "/" + PanelButtons.MAX_APPS + " custom apps).");
+                } else {
                     Set<String> h = PanelButtons.hidden(this);
                     h.add(id);
                     M3Data.setOpt(this, PanelButtons.HIDDEN, String.join(",", h));
                     qsSelectedId = null;
-                    showPanel(null, true);
-                    status.setText(PanelButtons.name(id) + " moved to Hidden / Available panels.");
-                }), qsChipLp(false));
-                qsActionsBar.addView(qsActionChip("Move with arrows", () -> {
-                    qsMovingId = id;
-                    renderQuickPreview(id);
-                    lockRightPaneFocus();
-                    status.setText("Moving " + PanelButtons.name(id) + " \u2014 use arrows, OK or Back to place.");
-                }), qsChipLp(true));
-                qsActionsBar.addView(qsActionChip("Done", () -> {
-                    qsSelectedId = null;
                     qsMovingId = null;
-                    renderQuickPreview(id);
-                    lockRightPaneFocus();
-                }), qsChipLp(true));
-            }
+                    showPanel(null, true);
+                    status.setText(label + " moved to Hidden & available panels.");
+                }
+            }), qsChipLp(false));
+            qsActionsBar.addView(qsActionChip("Move with arrows", () -> {
+                qsMovingId = id;
+                renderQuickPreview(id);
+                lockRightPaneFocus();
+                status.setText("Moving " + label + " \u2014 use arrows, OK or Back to place.");
+            }), qsChipLp(true));
+            qsActionsBar.addView(qsActionChip("Done", () -> {
+                qsSelectedId = null;
+                qsMovingId = null;
+                renderQuickPreview(id);
+                lockRightPaneFocus();
+            }), qsChipLp(true));
             // Wire Left/Right inside action bar so Left doesn't jump to sidebar from 2nd/3rd button
             for (int k = 0; k < qsActionsBar.getChildCount(); k++) qsActionsBar.getChildAt(k).setId(View.generateViewId());
             for (int k = 1; k < qsActionsBar.getChildCount(); k++) {
@@ -1236,20 +1209,32 @@ public class M3Settings extends Activity {
         return f;
     }
 
-    private LinearLayout miniTile(int icRes, android.graphics.drawable.Drawable appDrawable, boolean themedApp, String label, boolean visible, boolean selected, boolean moving) {
+    private View miniTile(int icRes, android.graphics.drawable.Drawable appDrawable, boolean themedApp,
+                          String label, boolean visible, boolean selected, boolean moving, float sliderFrac, int olMode) {
+        FrameLayout box = new FrameLayout(this);
+        box.setAlpha(visible ? 1f : 0.38f);
+        box.setClipToOutline(true);
+        box.setOutlineProvider(new android.view.ViewOutlineProvider() {
+            @Override public void getOutline(View v, android.graphics.Outline o) {
+                o.setRoundRect(0, 0, v.getWidth(), v.getHeight(), u(19));
+            }
+        });
+
+        // Optional slider progress fill behind the content so Volume/Dimmer look like regular-sized sliders
+        if (sliderFrac > 0f && !moving) {
+            LinearLayout bar = new LinearLayout(this);
+            bar.setOrientation(LinearLayout.HORIZONTAL);
+            View fill = new View(this);
+            fill.setBackgroundColor(M3Style.withAlpha(M3Style.primary, 0.28f));
+            float clamped = Math.max(0.15f, Math.min(1f, sliderFrac));
+            bar.addView(fill, new LinearLayout.LayoutParams(0, -1, clamped));
+            if (clamped < 1f) bar.addView(new View(this), new LinearLayout.LayoutParams(0, -1, 1f - clamped));
+            box.addView(bar, new FrameLayout.LayoutParams(-1, -1));
+        }
+
         LinearLayout t = new LinearLayout(this);
         t.setGravity(Gravity.CENTER_VERTICAL);
         t.setPadding(u(8), 0, u(10), 0);
-        t.setAlpha(visible ? 1f : 0.38f);
-        Runnable paintTile = () -> {
-            boolean has = t.isFocused();
-            int fill = moving ? M3Style.primary : has ? M3Style.secondaryContainer : selected ? M3Style.secondaryContainer : M3Style.surfaceHighest;
-            android.graphics.drawable.GradientDrawable bg = M3Style.round(fill, 19);
-            if (has) bg.setStroke(u(2.2f), M3Style.onSurface);
-            else if (selected || moving) bg.setStroke(u(1.5f), M3Style.primary);
-            t.setBackground(bg);
-        };
-        paintTile.run();
         ImageView ic = new ImageView(this);
         if (appDrawable != null) {
             ic.setImageDrawable(appDrawable.mutate());
@@ -1269,20 +1254,40 @@ public class M3Settings extends Activity {
         ic.setBackground(M3Style.round(moving ? M3Style.onPrimary : M3Style.secondaryContainer, 99));
         t.addView(ic, new LinearLayout.LayoutParams(u(24), u(24)));
         TextView tv = text(10, M3Style.flex(680, 100), moving ? M3Style.onPrimary : M3Style.onSurface);
-        tv.setText(moving ? "\u2194 " + label : visible ? label : label + " (Off)");
+        tv.setText(moving ? "\u2194 " + label : sliderFrac > 0f ? label + " \u00b7 Slider" : label);
         tv.setMaxLines(1);
         tv.setEllipsize(android.text.TextUtils.TruncateAt.END);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, -2, 1);
         lp.leftMargin = u(8);
         t.addView(tv, lp);
-        t.setFocusable(true);
-        t.setOnFocusChangeListener((v, has) -> {
+        box.addView(t, new FrameLayout.LayoutParams(-1, -1));
+
+        // Crisp inset border drawn on foreground so it matches M3Panel and never clips
+        Runnable paintTile = () -> {
+            boolean has = box.isFocused();
+            int fill = moving ? M3Style.primary : has ? M3Style.secondaryContainer : selected ? M3Style.secondaryContainer : M3Style.surfaceHighest;
+            box.setBackground(M3Style.round(fill, 19));
+            android.graphics.drawable.GradientDrawable fg = new android.graphics.drawable.GradientDrawable();
+            fg.setShape(android.graphics.drawable.GradientDrawable.RECTANGLE);
+            fg.setCornerRadius(u(19));
+            fg.setColor(0x00000000);
+            if (has) fg.setStroke(u(2f), M3Style.onSurface);
+            else if (selected || moving) fg.setStroke(u(1.6f), M3Style.primary);
+            else if (olMode == 1) fg.setStroke(u(0.9f), M3Style.withAlpha(M3Style.outline, .35f));
+            else if (olMode == 2) fg.setStroke(u(1.1f), M3Style.withAlpha(M3Style.primary, .45f));
+            else if (olMode == 3) fg.setStroke(u(1.1f), M3Style.withAlpha(M3Style.onSurface, .45f));
+            box.setForeground(fg);
+        };
+        paintTile.run();
+        box.setFocusable(true);
+        box.setDefaultFocusHighlightEnabled(false);
+        box.setOnFocusChangeListener((v, has) -> {
             paintTile.run();
             M3Style.springScale(v, has ? 1.03f : 1f);
             if (has) help.setText(moving ? "Use arrow keys to move " + label + ". Press OK or Back to place."
                     : "OK: Hide or move " + label + ". Hold OK: drag with arrows right away.");
         });
-        return t;
+        return box;
     }
 
     private TextView miniPill(String label) {
@@ -1503,26 +1508,31 @@ public class M3Settings extends Activity {
     /** focus: the button to focus, or null for the first. */
     private void showPanel(String focus, boolean focusRight) {
         qsSelectedId = null;
-        clear(MAIN, "Quick settings", "Navigate onto any tile or the Dimmer slider in the preview to toggle, reorder, or remove it.");
+        clear(MAIN, "Quick settings", "Navigate onto any tile, slider, or custom app in the preview to hide or move it anywhere.");
         renderQuickPreview(focus);
-        // Hidden / Available panels collection: disabled panels move here; click any to add it back!
+        // Hidden & available panels collection: disabled panels (including sliders) move here + Add custom app!
         Set<String> hidden = PanelButtons.hidden(this);
         List<String> avail = new ArrayList<>();
         for (String id : PanelButtons.here(this)) {
-            if (!PanelButtons.needsHelper(id) && hidden.contains(id)) avail.add(id);
+            if (!PanelButtons.isApp(id) && !PanelButtons.needsHelper(id) && hidden.contains(id)) avail.add(id);
         }
-        if (!avail.isEmpty()) {
-            section("Hidden & available panels (" + avail.size() + ")");
-            for (String id : avail) {
-                row(PanelButtons.icon(id), PanelButtons.name(id), "+ Add",
-                        "Press OK to add " + PanelButtons.name(id) + " back into your Quick settings panel.", () -> {
-                    Set<String> h = PanelButtons.hidden(this);
-                    h.remove(id);
-                    M3Data.setOpt(this, PanelButtons.HIDDEN, String.join(",", h));
-                    showPanel(id, true);
-                    status.setText(PanelButtons.name(id) + " added to Quick settings.");
-                }, null);
-            }
+        List<String> pinned = PanelButtons.apps(this);
+        int availCount = avail.size() + (pinned.size() < PanelButtons.MAX_APPS ? 1 : 0);
+        section("Hidden & available panels (" + availCount + ")");
+        row(R.drawable.m3_ic_apps, "Add custom app",
+                pinned.size() >= PanelButtons.MAX_APPS ? "Full (" + pinned.size() + "/" + PanelButtons.MAX_APPS + ")"
+                        : "+ Add (" + pinned.size() + "/" + PanelButtons.MAX_APPS + ")",
+                "Add up to " + PanelButtons.MAX_APPS + " custom app tiles to Quick settings. Hiding a custom app frees its slot back up.",
+                this::showPanelApps, null);
+        for (String id : avail) {
+            row(PanelButtons.icon(id), PanelButtons.name(id), "+ Add",
+                    "Press OK to add " + PanelButtons.name(id) + " back into your Quick settings panel.", () -> {
+                Set<String> h = PanelButtons.hidden(this);
+                h.remove(id);
+                M3Data.setOpt(this, PanelButtons.HIDDEN, String.join(",", h));
+                showPanel(id, true);
+                status.setText(PanelButtons.name(id) + " added to Quick settings.");
+            }, null);
         }
 
         section("Appearance");
@@ -1570,11 +1580,7 @@ public class M3Settings extends Activity {
             renderQuickPreview();
             lockRightPaneFocus();
         }, null);
-        List<String> pinned = PanelButtons.apps(this);
-        row(R.drawable.m3_ic_apps, "Add / pin app shortcuts", pinned.isEmpty() ? "None" : pinned.size() + " of " + PanelButtons.MAX_APPS,
-                "Pin up to " + PanelButtons.MAX_APPS + " favorite apps directly inside Quick settings.",
-                this::showPanelApps, null);
-        row(R.drawable.m3_ic_move, "Reset layout", null, "Restores default panels, keeps extra panels in Available, restores dimmer, transparency, outline, shadow, and clears pinned apps.", () -> {
+        row(R.drawable.m3_ic_move, "Reset layout", null, "Restores default panels & sliders, keeps extra panels in Available, restores transparency, outline, shadow, and clears custom apps.", () -> {
             getSharedPreferences(M3Data.PREFS, MODE_PRIVATE).edit().remove(PanelButtons.HIDDEN).apply();
             M3Data.setOpt(this, PanelButtons.ORDER, "");
             M3Data.setOpt(this, PanelButtons.DIMMER, true);
@@ -1584,6 +1590,7 @@ public class M3Settings extends Activity {
             M3Data.setOpt(this, PanelButtons.SHADOW, 2);
             PanelButtons.setApps(this, new ArrayList<>());
             qsSelectedId = null;
+            qsMovingId = null;
             showPanel(null, true);
             status.setText("Quick settings reset.");
         }, null);

@@ -75,7 +75,10 @@ public final class M3Panel extends Activity {
     private RoundButton playPause, skip;
     private Volume volume;
     private Dimmer dimmer;
+    private final List<View> gridItems = new ArrayList<>();
     private final List<Tile> tiles = new ArrayList<>();
+    private View firstFooter;
+    private int panelOutlineMode;
     private boolean asking, closing;
     private long dated;
 
@@ -108,6 +111,7 @@ public final class M3Panel extends Activity {
         float bgAlpha = Math.max(0.45f, Math.min(1f, PanelButtons.alpha(this) / 100f));
         GradientDrawable panelBg = M3Style.round(M3Style.withAlpha(M3Style.surfaceContainer, bgAlpha), 26);
         int ol = PanelButtons.outline(this);
+        panelOutlineMode = ol;
         if (ol == 1) panelBg.setStroke(u(1.2f), M3Style.withAlpha(M3Style.outline, .5f));
         else if (ol == 2) panelBg.setStroke(u(1.6f), M3Style.withAlpha(M3Style.primary, .85f));
         else if (ol == 3) panelBg.setStroke(u(1.8f), M3Style.withAlpha(M3Style.onSurface, .85f));
@@ -149,19 +153,13 @@ public final class M3Panel extends Activity {
         body.setOrientation(LinearLayout.VERTICAL);
         body.setClipChildren(false);
         body.setClipToPadding(false);
-        body.setPadding(u(4), u(4), u(4), u(8));
+        body.setPadding(u(5), u(5), u(5), u(8));
         bodyScroll.addView(body, new android.widget.FrameLayout.LayoutParams(-1, -2));
         LinearLayout.LayoutParams bsp = new LinearLayout.LayoutParams(-1, -2);
         bsp.topMargin = u(4);
         panel.addView(bodyScroll, bsp);
 
         mediaCard();
-        volume = new Volume(this);
-        add(volume, 38, 4);
-        if (PanelButtons.dimmerOn(this)) {
-            dimmer = new Dimmer(this);
-            add(dimmer, 38, 6);
-        }
         tileGrid();
         footer();
         setContentView(root);
@@ -216,13 +214,17 @@ public final class M3Panel extends Activity {
     @Override
     @SuppressWarnings("deprecation")
     @SuppressLint("GestureBackNavigation")
-    public void onBackPressed() { close(); }
+    public void onBackPressed() {
+        if (volume != null && volume.adjusting) { volume.setAdjusting(false); return; }
+        if (dimmer != null && dimmer.adjusting) { dimmer.setAdjusting(false); return; }
+        close();
+    }
 
     @Override
     protected void onDestroy() {
         super.onDestroy();
-        main.removeCallbacks(volume.settle);          // only that: Turn off and Screensaver run just after closing
-        steps.shutdown();                             // the presses already made still count
+        if (volume != null) main.removeCallbacks(volume.settle);  // only that: Turn off and Screensaver run just after closing
+        steps.shutdown();                                         // the presses already made still count
     }
 
     private void close() {
@@ -307,27 +309,39 @@ public final class M3Panel extends Activity {
 
     private void tileGrid() {
         java.util.Set<String> hidden = PanelButtons.hidden(this);
-        for (String id : PanelButtons.here(this)) if (!hidden.contains(id) && !PanelButtons.needsHelper(id)) button(id);
         boolean themed = PanelButtons.themedApps(this);
-        for (String pkg : PanelButtons.apps(this)) {
-            Intent launch = M3Data.launchIntent(this, pkg);
-            if (launch == null) continue;
-            Drawable appIc = M3Data.appIcon(this, pkg);
-            Tile t = new Tile(this, R.drawable.m3_ic_apps, appIc, themed, M3Data.appLabel(this, pkg), () -> "App", () -> false);
-            t.setOnClickListener(v -> { open(launch); finish(); });
-            tiles.add(t);
+        for (String id : PanelButtons.here(this)) {
+            if (hidden.contains(id) || PanelButtons.needsHelper(id)) continue;
+            if (PanelButtons.VOLUME.equals(id)) {
+                volume = new Volume(this);
+                gridItems.add(volume);
+            } else if (PanelButtons.DIMMER_ID.equals(id)) {
+                dimmer = new Dimmer(this);
+                gridItems.add(dimmer);
+            } else if (PanelButtons.isApp(id)) {
+                String pkg = PanelButtons.appPkg(id);
+                Intent launch = M3Data.launchIntent(this, pkg);
+                if (launch == null) continue;
+                Drawable appIc = M3Data.appIcon(this, pkg);
+                Tile t = new Tile(this, R.drawable.m3_ic_apps, appIc, themed, M3Data.appLabel(this, pkg), () -> "App", () -> false);
+                t.setOnClickListener(v -> { open(launch); finish(); });
+                tiles.add(t);
+                gridItems.add(t);
+            } else {
+                button(id);
+            }
         }
 
         int tileH = 42;
-        for (int i = 0; i < tiles.size(); i += 2) {
+        for (int i = 0; i < gridItems.size(); i += 2) {
             LinearLayout row = new LinearLayout(this);
             row.setClipChildren(false);
-            for (int j = i; j < Math.min(i + 2, tiles.size()); j++) {   // a last one on its own fills the row
+            for (int j = i; j < Math.min(i + 2, gridItems.size()); j++) {   // a last one on its own fills the row
                 LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, -1, 1);
                 if (j > i) lp.leftMargin = u(6);
-                row.addView(tiles.get(j), lp);
+                row.addView(gridItems.get(j), lp);
             }
-            add(row, tileH, i == 0 ? 8 : 6);
+            add(row, tileH, i == 0 ? 4 : 6);
         }
     }
 
@@ -352,14 +366,15 @@ public final class M3Panel extends Activity {
         }
     }
 
-    /** Where the panel's focus starts: its first button, or the volume when every button is switched off. */
-    private View firstStop() { return tiles.isEmpty() ? volume : tiles.get(0); }
+    /** Where the panel's focus starts: its first grid item, or the footer when every item is hidden. */
+    private View firstStop() { return !gridItems.isEmpty() ? gridItems.get(0) : firstFooter; }
 
     private void tile(int icon, String name, java.util.function.Supplier<String> status,
                       java.util.function.BooleanSupplier on, Runnable action) {
         Tile t = new Tile(this, icon, name, status, on);
         t.setOnClickListener(v -> { action.run(); t.refresh(true); });
         tiles.add(t);
+        gridItems.add(t);
     }
 
     private void footer() {
@@ -367,8 +382,10 @@ public final class M3Panel extends Activity {
         row.setClipChildren(false);
         LinearLayout.LayoutParams a = new LinearLayout.LayoutParams(0, -1, 1), b = new LinearLayout.LayoutParams(0, -1, 1);
         b.leftMargin = u(8);
-        row.addView(new Pill(this, R.drawable.m3_ic_settings, "TV settings", false,
-                () -> open(InputNamesBridge.systemSettings(this))), a);
+        Pill tvBtn = new Pill(this, R.drawable.m3_ic_settings, "TV settings", false,
+                () -> open(InputNamesBridge.systemSettings(this)));
+        firstFooter = tvBtn;
+        row.addView(tvBtn, a);
         boolean update = M3Update.available(this) != null;
         row.addView(new Pill(this, R.drawable.m3_ic_tune, update ? "Update available" : "Launcher", update,
                 () -> open(new Intent(this, M3Settings.class))), b);
@@ -394,7 +411,7 @@ public final class M3Panel extends Activity {
             date.setText(DateFormat.format(DateFormat.getBestDateTimePattern(Locale.getDefault(), "EEEdMMM"), d));
         }
         for (Tile t : tiles) t.refresh(false);
-        volume.refresh();
+        if (volume != null) volume.refresh();
         if (dimmer != null) dimmer.refresh();
         paintProgress();
     }
@@ -501,14 +518,79 @@ public final class M3Panel extends Activity {
         return t;
     }
 
-    /** Focus as on Home: a ring a little outside the view, and a small spring. */
-    private static M3Style.Ring ring(View v, float radius, float grow) {
-        M3Style.Ring ring = new M3Style.Ring(u(2.5f));
-        ring.radius = u(radius);
+    /** Crisp inset focus & resting outline drawn inside the view's exact rounded bounds so it never clips. */
+    private static final class PanelRing extends Drawable {
+        private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final RectF r = new RectF();
+        float radius;
+        boolean on;
+        int restColor;
+        float restWidth;
+
+        PanelRing(float radius) {
+            this.radius = radius;
+            paint.setStyle(Paint.Style.STROKE);
+        }
+
+        void setRest(int color, float width) {
+            restColor = color;
+            restWidth = width;
+            invalidateSelf();
+        }
+
+        void set(boolean on, int color, float width) {
+            this.on = on;
+            paint.setColor(color);
+            paint.setStrokeWidth(width);
+            invalidateSelf();
+        }
+
+        @Override public void draw(Canvas c) {
+            if (on) {
+                float sw = paint.getStrokeWidth();
+                r.set(getBounds());
+                r.inset(sw / 2f, sw / 2f);
+                float rad = Math.max(0, Math.min(radius, Math.min(r.width(), r.height()) / 2f));
+                c.drawRoundRect(r, rad, rad, paint);
+            } else if (restWidth > 0 && restColor != 0) {
+                int savedColor = paint.getColor();
+                float savedW = paint.getStrokeWidth();
+                paint.setColor(restColor);
+                paint.setStrokeWidth(restWidth);
+                r.set(getBounds());
+                r.inset(restWidth / 2f, restWidth / 2f);
+                float rad = Math.max(0, Math.min(radius, Math.min(r.width(), r.height()) / 2f));
+                c.drawRoundRect(r, rad, rad, paint);
+                paint.setColor(savedColor);
+                paint.setStrokeWidth(savedW);
+            }
+        }
+
+        @Override public void setAlpha(int a) { paint.setAlpha(a); }
+        @Override public void setColorFilter(android.graphics.ColorFilter f) { paint.setColorFilter(f); }
+        @Override public int getOpacity() { return android.graphics.PixelFormat.TRANSLUCENT; }
+    }
+
+    private int restingOutlineColor() {
+        if (panelOutlineMode == 1) return M3Style.withAlpha(M3Style.outline, .32f);
+        if (panelOutlineMode == 2) return M3Style.withAlpha(M3Style.primary, .42f);
+        if (panelOutlineMode == 3) return M3Style.withAlpha(M3Style.onSurface, .42f);
+        return 0;
+    }
+
+    private float restingOutlineWidth() {
+        return panelOutlineMode == 0 ? 0f : u(panelOutlineMode == 1 ? 0.9f : 1.1f);
+    }
+
+    /** Crisp inset focus ring + subtle spring. */
+    private PanelRing ring(View v, float radius, float grow) {
+        PanelRing ring = new PanelRing(u(radius));
+        ring.setRest(restingOutlineColor(), restingOutlineWidth());
         v.setForeground(ring);
         v.setFocusable(true);
+        v.setDefaultFocusHighlightEnabled(false);
         v.setOnFocusChangeListener((x, has) -> {
-            ring.set(has, M3Style.onSurface, u(2));
+            ring.set(has, M3Style.onSurface, u(2f));
             M3Style.springScale(v, has ? grow : 1f);
         });
         return ring;
@@ -518,9 +600,9 @@ public final class M3Panel extends Activity {
     private final class Tile extends LinearLayout {
         private final java.util.function.Supplier<String> status;
         private final java.util.function.BooleanSupplier state;
-        private final GradientDrawable back = M3Style.round(M3Style.surfaceHighest, 25);
+        private final GradientDrawable back = M3Style.round(M3Style.surfaceHighest, 21);
         private final Blob blob = new Blob();
-        private final M3Style.Ring ring;
+        private final PanelRing ring;
         private final ImageView icon;
         private final TextView name, note;
         private boolean on;
@@ -594,7 +676,7 @@ public final class M3Panel extends Activity {
         }
 
         private void paint() {
-            float t = Math.max(0, Math.min(1, at)), radius = u(25 - 10 * at);
+            float t = Math.max(0, Math.min(1, at)), radius = u(21 - 7 * at);
             back.setCornerRadius(radius);
             back.setColor(mix(M3Style.surfaceHighest, M3Style.primary, t));
             ring.radius = radius;
@@ -645,7 +727,7 @@ public final class M3Panel extends Activity {
         @Override public int getOpacity() { return android.graphics.PixelFormat.TRANSLUCENT; }
     }
 
-    private static final class RoundButton extends ImageView {
+    private final class RoundButton extends ImageView {
         RoundButton(Context c, int res, boolean filled) {
             super(c);
             setImageResource(res);
@@ -663,7 +745,7 @@ public final class M3Panel extends Activity {
         Pill(Context c, int res, String label, boolean strong, Runnable action) {
             super(c);
             setGravity(Gravity.CENTER);
-            setBackground(M3Style.round(strong ? M3Style.tertiary : M3Style.secondaryContainer, 20));
+            setBackground(M3Style.round(strong ? M3Style.tertiary : M3Style.secondaryContainer, 17));
             int fg = strong ? M3Style.tertiaryContainer : M3Style.onSecondaryContainer;
             ImageView icon = new ImageView(c);
             icon.setImageResource(res);
@@ -674,29 +756,29 @@ public final class M3Panel extends Activity {
             t.setTextColor(fg);
             t.setPadding(u(8), 0, 0, 0);
             addView(t);
-            ring(this, 20, 1.04f);
+            ring(this, 17, 1.03f);
             setOnClickListener(v -> action.run());
         }
     }
 
     /**
-     * Material 3 Expressive's thick slider: a filled track, a gap, a tall handle and the rest. Left and Right change the
-     * volume, OK mutes. Some soundbars and receivers don't tell the TV their level, so a press changes nothing Android can
-     * see: then it's a minus and a plus that light up as you press.
+     * Compact regular-tile-sized slider for Volume.
+     * Matches Tile height/radius/outline; press OK to enter Adjust Mode (Left/Right slides, Back/OK exits),
+     * hold OK to toggle mute.
      */
     private final class Volume extends View {
         private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final RectF r = new RectF();
-        private final Path path = new Path();
-        private final Drawable loud = getDrawable(R.drawable.m3_ic_volume).mutate(), mute = getDrawable(R.drawable.m3_ic_volume_off).mutate();
-        private float shown = -1, lit;                // lit: -1 quieter, 1 louder, fading to 0
+        private final Path clip = new Path();
+        private final Drawable loud = getDrawable(R.drawable.m3_ic_volume).mutate(),
+                mute = getDrawable(R.drawable.m3_ic_volume_off).mutate();
+        private final PanelRing ring = new PanelRing(u(21));
+        private float shown = -1;
         private int level;
-        private boolean muted, outside, external, follows;       // follows: its level has moved, so it is reported
-        /** In the TV's own steps: the level asked for (-1: none pending), where that began, and the last one reported. */
+        private boolean muted, outside, external, follows;
         private int want = -1, from, reported = -1;
         private long pressedAt, changedAt;
-        private float focus;                         // 0: dimmed, 1: focused and bright
-        private ValueAnimator fade, glow;
+        boolean adjusting;
 
         Volume(Context c) {
             super(c);
@@ -704,21 +786,33 @@ public final class M3Panel extends Activity {
             setAccessibilityLiveRegion(ACCESSIBILITY_LIVE_REGION_NONE);
             setFocusable(true);
             setDefaultFocusHighlightEnabled(false);
-            setOnFocusChangeListener((v, has) -> {    // no ring: the slider itself lights up
-                if (glow != null) glow.cancel();
-                glow = ValueAnimator.ofFloat(focus, has ? 1 : 0);
-                glow.setDuration(180);
-                glow.addUpdateListener(a -> { focus = (float) a.getAnimatedValue(); invalidate(); });
-                glow.start();
+            ring.setRest(restingOutlineColor(), restingOutlineWidth());
+            setForeground(ring);
+            setOnFocusChangeListener((v, has) -> {
+                if (!has && adjusting) adjusting = false;
+                updateRing(has);
+                M3Style.springScale(v, has ? 1.03f : 1f);
+                invalidate();
             });
-            setOnClickListener(v -> {
+            setOnClickListener(v -> setAdjusting(!adjusting));
+            setOnLongClickListener(v -> {
                 audio.adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_TOGGLE_MUTE, 0);
                 refresh();
+                return true;
             });
-            p.setTypeface(M3Style.flex(720, 105));
         }
 
-        /** Shows the level: the one being asked for while the button is held and just after, else the TV's own. */
+        void setAdjusting(boolean on) {
+            adjusting = on;
+            updateRing(isFocused());
+            invalidate();
+        }
+
+        private void updateRing(boolean focused) {
+            if (adjusting) ring.set(true, M3Style.primary, u(2.2f));
+            else ring.set(focused, M3Style.onSurface, u(2f));
+        }
+
         void refresh() {
             int max = Math.max(1, audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC));
             int now = audio.getStreamVolume(AudioManager.STREAM_MUSIC);
@@ -735,10 +829,6 @@ public final class M3Panel extends Activity {
             muted = m;
         }
 
-        /**
-         * After the last press: a soundbar follows a few steps a second, and until it has caught up Android's level
-         * jumps ahead and back. So the slider keeps the level asked for until the reported one has been still a while.
-         */
         private final Runnable settle = new Runnable() {
             @Override public void run() {
                 refresh();
@@ -747,7 +837,6 @@ public final class M3Panel extends Activity {
                     main.postDelayed(this, 100);
                     return;
                 }
-                // Asked to move and never did: its level isn't known here, so buttons rather than a slider.
                 outside = external && !follows && !muted && want != from && reported == from;
                 want = -1;
                 refresh();
@@ -758,110 +847,59 @@ public final class M3Panel extends Activity {
         private boolean external() {
             for (AudioDeviceInfo d : audio.getDevices(AudioManager.GET_DEVICES_OUTPUTS)) {
                 int t = d.getType();
-                if (t == AudioDeviceInfo.TYPE_HDMI_ARC || t == 29 /* TYPE_HDMI_EARC, from Android 12 */) return true;
+                if (t == AudioDeviceInfo.TYPE_HDMI_ARC || t == 29) return true;
             }
             return false;
         }
 
         @Override public boolean onKeyDown(int code, KeyEvent e) {
+            if (!adjusting) return super.onKeyDown(code, e);
+            if (code == KeyEvent.KEYCODE_DPAD_UP || code == KeyEvent.KEYCODE_DPAD_DOWN) {
+                setAdjusting(false);
+                return super.onKeyDown(code, e);
+            }
             if (code != KeyEvent.KEYCODE_DPAD_LEFT && code != KeyEvent.KEYCODE_DPAD_RIGHT) return super.onKeyDown(code, e);
             int d = code == KeyEvent.KEYCODE_DPAD_LEFT ? -1 : 1;
             long at = SystemClock.uptimeMillis();
             if (e.getRepeatCount() == 0) external = external();
-            else if (external && at - pressedAt < 100) return true;   // held: no further ahead of a soundbar than need be
+            else if (external && at - pressedAt < 100) return true;
             pressedAt = at;
             if (want < 0) want = from = audio.getStreamVolume(AudioManager.STREAM_MUSIC);
             want = Math.max(0, Math.min(audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC), want + d));
             steps.execute(() -> audio.adjustStreamVolume(AudioManager.STREAM_MUSIC, d, 0));
             main.removeCallbacks(settle);
             main.postDelayed(settle, 100);
-            if (fade != null) fade.cancel();
-            fade = ValueAnimator.ofFloat(d, 0);
-            fade.setDuration(420);
-            fade.addUpdateListener(a -> { lit = (float) a.getAnimatedValue(); invalidate(); });
-            fade.start();
             refresh();
             return true;
         }
 
         @Override protected void onDraw(Canvas c) {
-            if (outside) halves(c); else slider(c);
-        }
-
-        private void slider(Canvas c) {
-            if (Math.abs(level - shown) > .1f) {      // glides after the level, however quickly that moves
+            if (Math.abs(level - shown) > .1f) {
                 shown += (level - shown) * .35f;
                 postInvalidateOnAnimation();
             } else shown = level;
-            float w = getWidth(), h = getHeight(), top = u(8) - u(4) * focus, bottom = h - top, gap = u(5), handle = u(4) + u(2) * focus;
-            float x = u(44) + (w - u(44) - u(12)) * Math.max(0, shown) / 100f;
-            int fill = mix(M3Style.surfaceContainer, muted ? M3Style.outline : M3Style.primary, .55f + .45f * focus);
-            track(c, 0, x - gap, top, bottom, u(16), u(4), fill);
-            track(c, x + handle + gap, w, top, bottom, u(4), u(16), M3Style.secondaryContainer);
-            p.setColor(mix(fill, M3Style.onSurface, focus));
-            r.set(x, u(5) * (1 - focus), x + handle, h - u(5) * (1 - focus));
-            c.drawRoundRect(r, handle / 2, handle / 2, p);
-            sign(c, muted ? mute : loud, u(20), h / 2, u(18), muted ? M3Style.surface : M3Style.onPrimary);
-            String s = muted ? "Muted" : String.valueOf(level);
-            p.setTextSize(u(12));
-            float tw = p.measureText(s);
-            boolean right = w - x > tw + u(34);
-            p.setColor(right ? M3Style.onSecondaryContainer : M3Style.onPrimary);
-            c.drawText(s, right ? w - tw - u(14) : x - gap - tw - u(10), h / 2 + u(4.3f), p);
-        }
-
-        private void halves(Canvas c) {
-            float w = getWidth(), h = getHeight(), mid = w / 2, gap = u(1.5f), big = u(20), small = u(6);
-            int base = isFocused() ? M3Style.primary : M3Style.secondaryContainer;
-            int fg = isFocused() ? M3Style.onPrimary : M3Style.onSecondaryContainer;
-            float third = w * .24f;
-            track(c, 0, third - gap, 0, h, big, small, mix(base, M3Style.onSurface, Math.max(0, -lit) * .7f));
-            track(c, third + gap, w - third - gap, 0, h, small, small, base);
-            track(c, w - third + gap, w, 0, h, small, big, mix(base, M3Style.onSurface, Math.max(0, lit) * .7f));
-            p.setColor(fg);
-            float bar = u(1.3f), arm = u(6.5f);
-            c.drawRoundRect(third / 2 - arm, h / 2 - bar, third / 2 + arm, h / 2 + bar, bar, bar, p);
-            float px = w - third / 2;
-            c.drawRoundRect(px - arm, h / 2 - bar, px + arm, h / 2 + bar, bar, bar, p);
-            c.drawRoundRect(px - bar, h / 2 - arm, px + bar, h / 2 + arm, bar, bar, p);
-            String s = muted ? "Muted" : "Volume";
-            p.setTextSize(u(12));
-            float tw = p.measureText(s), start = mid - (u(17) + u(7) + tw) / 2;
-            sign(c, muted ? mute : loud, start + u(8.5f), h / 2, u(17), fg);
-            p.setColor(fg);
-            c.drawText(s, start + u(24), h / 2 + u(4.3f), p);
-        }
-
-        private void sign(Canvas c, Drawable d, float x, float y, int size, int color) {
-            d.setTint(color);
-            d.setBounds(Math.round(x - size / 2f), Math.round(y - size / 2f), Math.round(x + size / 2f), Math.round(y + size / 2f));
-            d.draw(c);
-        }
-
-        private void track(Canvas c, float l, float right, float t, float b, float a, float z, int color) {
-            if (right <= l) return;
-            r.set(l, t, right, b);
-            path.rewind();
-            path.addRoundRect(r, new float[]{a, a, z, z, z, z, a, a}, Path.Direction.CW);
-            p.setColor(color);
-            c.drawPath(path, p);
+            float frac = outside ? 0.5f : Math.max(0f, Math.min(1f, shown / 100f));
+            String val = muted ? "Muted" : outside ? "TV Audio" : level + "%";
+            drawSliderTile(c, getWidth(), getHeight(), r, clip, p, muted ? mute : loud, "Volume",
+                    adjusting ? "\u2039 " + val + " \u203a" : val,
+                    frac, !muted, adjusting);
         }
     }
 
     /**
-     * Screen dimmer slider directly under Volume, matching M3 Expressive's thick slider style.
-     * Left/Right adjust the black overlay (0% to ScreenDim.MAX); OK toggles between Off and the last used level.
+     * Compact regular-tile-sized slider for Screen Dimmer.
+     * Press OK to enter Adjust Mode (Left/Right slides, Back/OK exits), hold OK to toggle Off/On.
      */
     private final class Dimmer extends View {
         private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final RectF r = new RectF();
-        private final Path path = new Path();
+        private final Path clip = new Path();
         private final Drawable icon = getDrawable(R.drawable.m3_ic_brightness).mutate();
+        private final PanelRing ring = new PanelRing(u(21));
         private float shown = -1;
         private int level;
         private boolean available;
-        private float focus;
-        private ValueAnimator glow;
+        boolean adjusting;
 
         Dimmer(Context c) {
             super(c);
@@ -869,22 +907,38 @@ public final class M3Panel extends Activity {
             setAccessibilityLiveRegion(ACCESSIBILITY_LIVE_REGION_NONE);
             setFocusable(true);
             setDefaultFocusHighlightEnabled(false);
+            ring.setRest(restingOutlineColor(), restingOutlineWidth());
+            setForeground(ring);
             setOnFocusChangeListener((v, has) -> {
-                if (glow != null) glow.cancel();
-                glow = ValueAnimator.ofFloat(focus, has ? 1 : 0);
-                glow.setDuration(180);
-                glow.addUpdateListener(a -> { focus = (float) a.getAnimatedValue(); invalidate(); });
-                glow.start();
+                if (!has && adjusting) adjusting = false;
+                updateRing(has);
+                M3Style.springScale(v, has ? 1.03f : 1f);
+                invalidate();
             });
             setOnClickListener(v -> {
                 if (!ScreenDim.available()) {
                     Toast.makeText(getContext(), "Enable M3 Home button accessibility service", Toast.LENGTH_SHORT).show();
                     return;
                 }
+                setAdjusting(!adjusting);
+            });
+            setOnLongClickListener(v -> {
+                if (!ScreenDim.available()) return true;
                 ScreenDim.toggle(getContext());
                 refresh();
+                return true;
             });
-            p.setTypeface(M3Style.flex(720, 105));
+        }
+
+        void setAdjusting(boolean on) {
+            adjusting = on;
+            updateRing(isFocused());
+            invalidate();
+        }
+
+        private void updateRing(boolean focused) {
+            if (adjusting) ring.set(true, M3Style.primary, u(2.2f));
+            else ring.set(focused, M3Style.onSurface, u(2f));
         }
 
         void refresh() {
@@ -897,6 +951,11 @@ public final class M3Panel extends Activity {
         }
 
         @Override public boolean onKeyDown(int code, KeyEvent e) {
+            if (!adjusting) return super.onKeyDown(code, e);
+            if (code == KeyEvent.KEYCODE_DPAD_UP || code == KeyEvent.KEYCODE_DPAD_DOWN) {
+                setAdjusting(false);
+                return super.onKeyDown(code, e);
+            }
             if (code != KeyEvent.KEYCODE_DPAD_LEFT && code != KeyEvent.KEYCODE_DPAD_RIGHT) return super.onKeyDown(code, e);
             if (!ScreenDim.available()) return true;
             int d = code == KeyEvent.KEYCODE_DPAD_LEFT ? -1 : 1;
@@ -912,37 +971,69 @@ public final class M3Panel extends Activity {
                 shown += (level - shown) * .35f;
                 postInvalidateOnAnimation();
             } else shown = level;
-            float w = getWidth(), h = getHeight(), top = u(8) - u(4) * focus, bottom = h - top, gap = u(5), handle = u(4) + u(2) * focus;
             float frac = Math.max(0f, Math.min(1f, shown / (float) ScreenDim.MAX));
-            float x = u(44) + (w - u(44) - u(12)) * frac;
             boolean active = available && level > 0;
-            int fill = mix(M3Style.surfaceContainer, active ? M3Style.primary : M3Style.outline, .55f + .45f * focus);
-            track(c, 0, x - gap, top, bottom, u(16), u(4), fill);
-            track(c, x + handle + gap, w, top, bottom, u(4), u(16), M3Style.secondaryContainer);
-            p.setColor(mix(fill, M3Style.onSurface, focus));
-            r.set(x, u(5) * (1 - focus), x + handle, h - u(5) * (1 - focus));
-            c.drawRoundRect(r, handle / 2, handle / 2, p);
-            icon.setTint(active ? M3Style.onPrimary : M3Style.surface);
-            int size = u(18);
-            icon.setBounds(Math.round(u(20) - size / 2f), Math.round(h / 2 - size / 2f),
-                    Math.round(u(20) + size / 2f), Math.round(h / 2 + size / 2f));
-            icon.draw(c);
-            String s = !available ? "Off (helper off)" : level == 0 ? "Off" : level + "%";
-            p.setTextSize(u(12));
-            float tw = p.measureText(s);
-            boolean right = w - x > tw + u(34);
-            p.setColor(right ? M3Style.onSecondaryContainer : M3Style.onPrimary);
-            c.drawText(s, right ? w - tw - u(14) : x - gap - tw - u(10), h / 2 + u(4.3f), p);
+            String val = !available ? "Helper off" : level == 0 ? "Off" : level + "%";
+            drawSliderTile(c, getWidth(), getHeight(), r, clip, p, icon, "Dimmer",
+                    adjusting ? "\u2039 " + val + " \u203a" : val,
+                    frac, active, adjusting);
         }
+    }
 
-        private void track(Canvas c, float l, float right, float t, float b, float a, float z, int color) {
-            if (right <= l) return;
-            r.set(l, t, right, b);
-            path.rewind();
-            path.addRoundRect(r, new float[]{a, a, z, z, z, z, a, a}, Path.Direction.CW);
-            p.setColor(color);
-            c.drawPath(path, p);
+    /** Shared renderer for regular-sized M3E slider tiles so Volume and Dimmer match Tile geometry cleanly. */
+    private void drawSliderTile(Canvas c, float w, float h, RectF r, Path clip, Paint p, Drawable ic,
+                                String title, String sub, float frac, boolean active, boolean adjusting) {
+        if (w <= 0 || h <= 0) return;
+        float rad = h / 2f;
+        r.set(0, 0, w, h);
+        clip.rewind();
+        clip.addRoundRect(r, rad, rad, Path.Direction.CW);
+
+        int save = c.save();
+        c.clipPath(clip);
+        // Base pill
+        p.setStyle(Paint.Style.FILL);
+        p.setColor(M3Style.surfaceHighest);
+        c.drawRect(0, 0, w, h, p);
+
+        // Filled progress portion
+        float fillW = Math.max(0f, Math.min(w, w * frac));
+        if (fillW > u(2)) {
+            int fillColor = active
+                    ? M3Style.withAlpha(M3Style.primary, adjusting ? 0.50f : 0.30f)
+                    : M3Style.withAlpha(M3Style.outline, adjusting ? 0.35f : 0.18f);
+            p.setColor(fillColor);
+            c.drawRect(0, 0, fillW, h, p);
+            // Crisp vertical slider bar at fill edge
+            if (fillW < w - u(4)) {
+                p.setColor(active ? M3Style.primary : M3Style.outline);
+                float barW = u(adjusting ? 2.6f : 1.8f);
+                c.drawRoundRect(fillW - barW, u(9), fillW, h - u(9), barW, barW, p);
+            }
         }
+        c.restoreToCount(save);
+
+        // Circular icon badge on left (matches Tile 28u badge at 7u padding)
+        float cx = u(7) + u(14), cy = h / 2f;
+        p.setColor(adjusting ? M3Style.primary : M3Style.secondaryContainer);
+        c.drawCircle(cx, cy, u(14), p);
+        ic.setTint(adjusting ? M3Style.onPrimary : M3Style.onSecondaryContainer);
+        int isz = u(14);
+        ic.setBounds(Math.round(cx - isz / 2f), Math.round(cy - isz / 2f),
+                Math.round(cx + isz / 2f), Math.round(cy + isz / 2f));
+        ic.draw(c);
+
+        // Title + value text (matches Tile 10.8u / 8.5u alignment)
+        float tx = u(7) + u(28) + u(7);
+        p.setTypeface(M3Style.flex(700, 102));
+        p.setTextSize(u(10.8f));
+        p.setColor(M3Style.onSurface);
+        c.drawText(title, tx, cy - u(1.2f), p);
+
+        p.setTypeface(M3Style.flex(adjusting ? 720 : 520, 100));
+        p.setTextSize(u(8.5f));
+        p.setColor(adjusting ? M3Style.primary : M3Style.onSurfaceVar);
+        c.drawText(sub, tx, cy + u(9.2f), p);
     }
 
 }
