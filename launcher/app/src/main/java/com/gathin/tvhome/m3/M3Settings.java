@@ -1346,7 +1346,7 @@ public class M3Settings extends Activity {
                 }
             });
             ic.setClipToOutline(true);
-            if (themedApp) ic.setColorFilter(moving ? M3Style.primary : M3Style.onSecondaryContainer, android.graphics.PorterDuff.Mode.SRC_IN);
+            if (themedApp) ic.setColorFilter(M3Style.themedAppFilter(moving ? M3Style.onPrimary : M3Style.primary));
         } else {
             ic.setImageResource(icRes);
             ic.setPadding(u(5), u(5), u(5), u(5));

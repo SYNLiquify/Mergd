@@ -698,9 +698,9 @@ public class M3Home extends Activity {
         heroTitle.setAutoSizeTextTypeUniformWithConfiguration(u(relaunchHome ? 22 : 26), u(relaunchHome ? 34 : 46), 1, TypedValue.COMPLEX_UNIT_PX);
         // In the card the title takes the room the lines below it leave, and sits at its bottom: the button stays put at
         // the card's lower edge and the title, its details and the button always read as one block.
-        LinearLayout.LayoutParams htp = full ? new LinearLayout.LayoutParams(-1, u(relaunchHome ? 76 : 88))
+        LinearLayout.LayoutParams htp = full ? new LinearLayout.LayoutParams(-1, u(relaunchHome ? 70 : 88))
                 : new LinearLayout.LayoutParams(-1, 0, 1);
-        htp.topMargin = u(2);
+        htp.topMargin = u(relaunchHome ? 8 : 2);
         FrameLayout titleBox = new FrameLayout(this);
         titleBox.setClipChildren(false);
         hero.addView(titleBox, htp);
@@ -888,6 +888,9 @@ public class M3Home extends Activity {
             return;
         }
         LinearLayout list = menuList(it.title);
+        if (relaunchHome && rows.indexOf(card.row) == 0) {
+            addMenuRow(list, R.drawable.m3_ic_apps, "Replace app", null, () -> showReplaceDockAppMenu(card));
+        }
         addMenuRow(list, R.drawable.m3_ic_move, "Move", null, () -> startMove(card));
         if (M3Data.homeApps(this).contains(pkg)) addMenuRow(list, R.drawable.m3_ic_remove, "Remove from For you", null, () -> removeFromForYou(card));
         else addMenuRow(list, R.drawable.m3_ic_add, "Add to For you", null, () -> addToForYou(it));
@@ -905,6 +908,82 @@ public class M3Home extends Activity {
         addMenuRow(list, R.drawable.m3_ic_info, "App info", null, () -> launch(new Intent(
                 Settings.ACTION_APPLICATION_DETAILS_SETTINGS, android.net.Uri.parse("package:" + pkg))));
         popMenu(list, card);
+    }
+
+    /** RELaunch dock: lets the user swap a dock slot with any installed app not currently on the dock. */
+    private void showReplaceDockAppMenu(Card card) {
+        String oldPkg = card.item != null ? card.item.subtitle : null;
+        if (oldPkg == null) return;
+        List<String> installed = M3Data.appPackages(this);
+        List<String> mine = new ArrayList<>(M3Data.homeAppsOf(this, installed));
+        java.util.Set<String> onDock = new java.util.HashSet<>();
+        for (int i = 0; i < Math.min(rlDockCols, mine.size()); i++) onDock.add(mine.get(i));
+
+        List<String> choices = new ArrayList<>();
+        for (String p : installed) if (!onDock.contains(p)) choices.add(p);
+        choices.sort((a, b) -> M3Data.appLabel(this, a).compareToIgnoreCase(M3Data.appLabel(this, b)));
+        if (choices.isEmpty()) {
+            Toast.makeText(this, "No other apps available to swap in", Toast.LENGTH_SHORT).show();
+            return;
+        }
+
+        LinearLayout outer = menuList("Replace " + M3Data.appLabel(this, oldPkg));
+        android.widget.ScrollView sv = new android.widget.ScrollView(this);
+        sv.setVerticalScrollBarEnabled(false);
+        LinearLayout items = new LinearLayout(this);
+        items.setOrientation(LinearLayout.VERTICAL);
+        for (String cand : choices) {
+            LinearLayout row = new LinearLayout(this);
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            row.setPadding(u(10), u(6), u(12), u(6));
+            row.setFocusable(true);
+            ImageView ic = new ImageView(this);
+            Drawable d = M3Data.appIcon(this, cand);
+            if (d != null) ic.setImageDrawable(d);
+            else ic.setImageResource(R.drawable.m3_ic_apps);
+            ic.setScaleType(ImageView.ScaleType.FIT_CENTER);
+            row.addView(ic, new LinearLayout.LayoutParams(u(18), u(18)));
+            TextView tv = text(11, M3Style.flex(640, 100));
+            tv.setText(M3Data.appLabel(this, cand));
+            tv.setMaxLines(1);
+            tv.setEllipsize(TextUtils.TruncateAt.END);
+            LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(0, -2, 1);
+            tlp.leftMargin = u(10);
+            row.addView(tv, tlp);
+            Runnable paint = () -> {
+                boolean f = row.isFocused();
+                row.setBackground(f ? M3Style.round(M3Style.primary, 99) : null);
+                tv.setTextColor(f ? M3Style.onPrimary : M3Style.onSurface);
+            };
+            row.setOnFocusChangeListener((v, has) -> { paint.run(); M3Style.springScale(v, has ? 1.03f : 1f); });
+            row.setOnClickListener(v -> {
+                if (appMenu != null) appMenu.dismiss();
+                int idx = mine.indexOf(oldPkg);
+                if (idx >= 0) {
+                    mine.remove(cand);
+                    mine.set(idx, cand);
+                } else {
+                    mine.add(0, cand);
+                }
+                M3Data.setHomeApps(this, mine);
+                selectTab(0, true);
+            });
+            paint.run();
+            items.addView(row, new LinearLayout.LayoutParams(-1, u(32)));
+        }
+        sv.addView(items, new android.widget.FrameLayout.LayoutParams(-1, -2));
+        outer.addView(sv, new LinearLayout.LayoutParams(-1, u(220)));
+        appMenu = new android.widget.PopupWindow(outer, u(230), ViewGroup.LayoutParams.WRAP_CONTENT, true);
+        appMenu.setElevation(u(14));
+        appMenu.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
+        outer.measure(View.MeasureSpec.makeMeasureSpec(u(230), View.MeasureSpec.EXACTLY), View.MeasureSpec.UNSPECIFIED);
+        int[] at = new int[2];
+        card.getLocationInWindow(at);
+        int h = outer.getMeasuredHeight(), gap = u(10);
+        int y = Math.max(u(16), at[1] - gap - h);
+        int x = Math.max(u(12), Math.min(at[0], root.getWidth() - u(230) - u(12)));
+        appMenu.showAtLocation(root, Gravity.TOP | Gravity.START, x, y);
+        if (items.getChildCount() > 0) items.getChildAt(0).requestFocus();
     }
 
     private LinearLayout menuList(String title) {
@@ -1333,9 +1412,14 @@ public class M3Home extends Activity {
                 }
                 loadContinue(gen, false);
                 if (relaunchHome) {
-                    // RELaunch layout: Pinned dock -> Continue watching -> All apps configurable grid!
+                    // RELaunch layout: Pinned dock -> Continue watching -> All apps (excluding dock apps to avoid duplicates!)
                     addMany(gen, "All apps", M3Data.GRID, () -> {
+                        List<String> installedPkgs = M3Data.appPackages(this);
+                        List<String> dockMine = M3Data.homeAppsOf(this, installedPkgs);
+                        java.util.Set<String> dockSet = new java.util.HashSet<>();
+                        for (int k = 0; k < Math.min(rlDockCols, dockMine.size()); k++) dockSet.add(dockMine.get(k));
                         List<Item> all = M3Data.apps(this);
+                        all.removeIf(it -> dockSet.contains(it.subtitle));
                         List<Row> out = new ArrayList<>();
                         int maxRows = rlGridRows > 0 ? rlGridRows : 99;
                         for (int i = 0, rNum = 0; i < all.size() && rNum < maxRows; i += rlGridCols, rNum++) {
@@ -2306,7 +2390,9 @@ public class M3Home extends Activity {
         heroLogo.setVisibility(b == null ? View.GONE : View.VISIBLE);
         heroTitle.setVisibility(b == null ? View.VISIBLE : View.INVISIBLE);
         if (b == null) return;
-        float k = Math.min(u(LOGO_W) / (float) b.getWidth(), u(LOGO_H) / (float) b.getHeight());
+        int maxW = u(relaunchHome ? 270 : LOGO_W);
+        int maxH = u(relaunchHome ? 64 : LOGO_H);
+        float k = Math.min(maxW / (float) b.getWidth(), maxH / (float) b.getHeight());
         android.view.ViewGroup.LayoutParams lp = heroLogo.getLayoutParams();
         lp.width = Math.round(b.getWidth() * k);
         lp.height = Math.round(b.getHeight() * k);

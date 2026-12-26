@@ -645,4 +645,19 @@ public final class M3Style {
     public static int withAlpha(int color, float a) {
         return Color.argb(Math.round(a * 255), Color.red(color), Color.green(color), Color.blue(color));
     }
+
+    /** Material 3 duotone monochrome filter: preserves app icon detail/contrast while tinting cleanly to theme color. */
+    public static ColorFilter themedAppFilter(int tintColor) {
+        float r = Color.red(tintColor) / 255f;
+        float g = Color.green(tintColor) / 255f;
+        float b = Color.blue(tintColor) / 255f;
+        float lr = 0.299f, lg = 0.587f, lb = 0.114f;
+        float[] m = {
+                lr * r * 1.18f, lg * r * 1.18f, lb * r * 1.18f, 0, r * 24f,
+                lr * g * 1.18f, lg * g * 1.18f, lb * g * 1.18f, 0, g * 24f,
+                lr * b * 1.18f, lg * b * 1.18f, lb * b * 1.18f, 0, b * 24f,
+                0, 0, 0, 1, 0
+        };
+        return new android.graphics.ColorMatrixColorFilter(m);
+    }
 }

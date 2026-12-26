@@ -116,6 +116,14 @@
         android:localeConfig="@xml/locales_config"
         android:process="${launcherProcessName}">
 
+        <receiver
+            android:name=".m3.M3UpdateReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
+
         <activity
             android:name=".MainActivity"
             android:exported="true"

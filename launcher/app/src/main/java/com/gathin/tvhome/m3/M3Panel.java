@@ -698,11 +698,11 @@ public final class M3Panel extends Activity {
             ring.invalidateSelf();
             blob.set(mix(M3Style.secondaryContainer, M3Style.onPrimary, t), .08f * at, 90 * at);
             if (!customIcon || themedCustom) {
-                int tint = mix(M3Style.onSecondaryContainer, M3Style.primary, t);
+                int tint = mix(M3Style.primary, M3Style.onPrimary, t);
                 if (themedCustom) {
-                    icon.setColorFilter(tint, android.graphics.PorterDuff.Mode.SRC_IN);
+                    icon.setColorFilter(M3Style.themedAppFilter(tint));
                 } else {
-                    icon.setImageTintList(ColorStateList.valueOf(tint));
+                    icon.setImageTintList(ColorStateList.valueOf(mix(M3Style.onSecondaryContainer, M3Style.primary, t)));
                 }
             }
             name.setTextColor(mix(M3Style.onSurface, M3Style.onPrimary, t));
