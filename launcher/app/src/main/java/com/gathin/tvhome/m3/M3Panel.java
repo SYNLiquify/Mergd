@@ -107,8 +107,8 @@ public final class M3Panel extends Activity {
         panel = new LinearLayout(this);
         panel.setOrientation(LinearLayout.VERTICAL);
         panel.setPadding(u(14), u(12), u(14), u(12));
-        panel.setClipChildren(true);
-        panel.setClipToPadding(true);
+        panel.setClipChildren(false);
+        panel.setClipToPadding(false);
         float bgAlpha = Math.max(0.45f, Math.min(1f, PanelButtons.alpha(this) / 100f));
         GradientDrawable panelBg = M3Style.round(M3Style.withAlpha(M3Style.surfaceContainer, bgAlpha), 26);
         int ol = PanelButtons.outline(this);
@@ -395,6 +395,8 @@ public final class M3Panel extends Activity {
     private void footer() {
         LinearLayout row = new LinearLayout(this);
         row.setClipChildren(false);
+        row.setClipToPadding(false);
+        row.setPadding(u(3), u(2), u(3), u(2));
         LinearLayout.LayoutParams a = new LinearLayout.LayoutParams(0, -1, 1), b = new LinearLayout.LayoutParams(0, -1, 1);
         b.leftMargin = u(8);
         Pill tvBtn = new Pill(this, R.drawable.m3_ic_settings, M3Lang.t("TV settings"), false,
@@ -404,8 +406,8 @@ public final class M3Panel extends Activity {
         boolean update = M3Update.available(this) != null;
         row.addView(new Pill(this, R.drawable.m3_ic_tune, M3Lang.t(update ? "Update available" : "Launcher"), update,
                 () -> open(new Intent(this, M3Settings.class))), b);
-        LinearLayout.LayoutParams flp = new LinearLayout.LayoutParams(-1, u(34));
-        flp.topMargin = u(8);
+        LinearLayout.LayoutParams flp = new LinearLayout.LayoutParams(-1, u(42));
+        flp.topMargin = u(6);
         panel.addView(row, flp);
     }
 
@@ -757,22 +759,59 @@ public final class M3Panel extends Activity {
     }
 
     private final class Pill extends LinearLayout {
+        private final GradientDrawable bg = M3Style.round(M3Style.surfaceHighest, 19);
+        private final GradientDrawable badgeBg = M3Style.round(M3Style.secondaryContainer, 99);
+        private final ImageView icon;
+        private final TextView labelView;
+        private final PanelRing ring = new PanelRing(u(19));
+        private final boolean strong;
+
         Pill(Context c, int res, String label, boolean strong, Runnable action) {
             super(c);
-            setGravity(Gravity.CENTER);
-            setBackground(M3Style.round(strong ? M3Style.tertiary : M3Style.secondaryContainer, 17));
-            int fg = strong ? M3Style.tertiaryContainer : M3Style.onSecondaryContainer;
-            ImageView icon = new ImageView(c);
+            this.strong = strong;
+            setGravity(Gravity.CENTER_VERTICAL);
+            setPadding(u(7), 0, u(10), 0);
+            setBackground(bg);
+            ring.setRest(restingOutlineColor(), restingOutlineWidth());
+            setForeground(ring);
+            setFocusable(true);
+            setDefaultFocusHighlightEnabled(false);
+
+            icon = new ImageView(c);
             icon.setImageResource(res);
-            icon.setImageTintList(ColorStateList.valueOf(fg));
-            addView(icon, new LayoutParams(u(15), u(15)));
-            TextView t = line(11.5f, M3Style.flex(700, 102));
-            t.setText(label);
-            t.setTextColor(fg);
-            t.setPadding(u(8), 0, 0, 0);
-            addView(t);
-            ring(this, 17, 1.03f);
+            icon.setPadding(u(5), u(5), u(5), u(5));
+            icon.setBackground(badgeBg);
+            addView(icon, new LayoutParams(u(24), u(24)));
+
+            labelView = line(10.8f, M3Style.flex(720, 102));
+            labelView.setText(label);
+            LayoutParams tlp = new LayoutParams(0, -2, 1);
+            tlp.leftMargin = u(7);
+            addView(labelView, tlp);
+
+            setOnFocusChangeListener((v, has) -> {
+                paint(has);
+                ring.set(has, M3Style.onSurface, u(2f));
+                M3Style.springScale(v, has ? 1.03f : 1f);
+            });
             setOnClickListener(v -> action.run());
+            paint(false);
+        }
+
+        private void paint(boolean focused) {
+            if (focused) {
+                int fill = strong ? M3Style.tertiary : M3Style.primary;
+                int fg = strong ? M3Style.tertiaryContainer : M3Style.onPrimary;
+                bg.setColor(fill);
+                badgeBg.setColor(M3Style.withAlpha(fg, 0.18f));
+                icon.setImageTintList(ColorStateList.valueOf(fg));
+                labelView.setTextColor(fg);
+            } else {
+                bg.setColor(strong ? M3Style.tertiaryContainer : M3Style.surfaceHighest);
+                badgeBg.setColor(strong ? M3Style.tertiary : M3Style.secondaryContainer);
+                icon.setImageTintList(ColorStateList.valueOf(strong ? M3Style.tertiaryContainer : M3Style.onSecondaryContainer));
+                labelView.setTextColor(strong ? M3Style.tertiary : M3Style.onSurface);
+            }
         }
     }
 

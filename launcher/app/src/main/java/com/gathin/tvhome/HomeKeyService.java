@@ -114,6 +114,7 @@ public class HomeKeyService extends AccessibilityService {
         UserManager users = getSystemService(UserManager.class);
         if (users.isUserUnlocked()) {
             loadConfig();
+            com.gathin.tvhome.m3.M3UpdateReceiver.checkAndShowOverlay(this);
             return;
         }
         unlockReceiver = new BroadcastReceiver() {
