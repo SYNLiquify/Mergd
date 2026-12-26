@@ -167,7 +167,11 @@ public final class M3Panel extends Activity {
 
         now = new NowPlaying(this, main, np -> paintMedia());
         refresh();
-        firstStop().requestFocus();
+        View first = firstStop();
+        if (first != null) {
+            first.requestFocus();
+            panel.post(() -> { if (getCurrentFocus() == null) first.requestFocus(); });
+        }
 
         scrim.setAlpha(0);
         scrim.animate().alpha(1).setDuration(220);
@@ -299,7 +303,7 @@ public final class M3Panel extends Activity {
         });
         media.addView(playPause, new LinearLayout.LayoutParams(u(38), u(38)));
         skip = new RoundButton(this, R.drawable.m3_ic_next, false);
-        skip.setContentDescription("Next");
+        skip.setContentDescription(M3Lang.t("Next"));
         skip.setOnClickListener(v -> { if (now.controller != null) now.controller.getTransportControls().skipToNext(); });
         LinearLayout.LayoutParams sp = new LinearLayout.LayoutParams(u(32), u(38));
         sp.leftMargin = u(8);
@@ -443,7 +447,7 @@ public final class M3Panel extends Activity {
         mediaArt.setBitmap(now.art);
         art.setContentDescription("Open " + now.appLabel);
         playPause.icon(now.playing ? R.drawable.m3_ic_pause : R.drawable.m3_ic_play);
-        playPause.setContentDescription(now.playing ? "Pause" : "Play");
+        playPause.setContentDescription(M3Lang.t(now.playing ? "Pause" : "Play"));
         PlaybackState s = now.controller == null ? null : now.controller.getPlaybackState();
         boolean next = s != null && (s.getActions() & PlaybackState.ACTION_SKIP_TO_NEXT) != 0;
         if (!next && skip.isFocused()) playPause.requestFocus();
@@ -494,7 +498,7 @@ public final class M3Panel extends Activity {
             try {                                     // a page this TV names but won't open: its Settings instead
                 startActivity(InputNamesBridge.systemSettings(this).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
             } catch (ActivityNotFoundException | SecurityException none) {
-                Toast.makeText(this, "Couldn't open that", Toast.LENGTH_SHORT).show();
+                Toast.makeText(this, M3Lang.t("Couldn't open that"), Toast.LENGTH_SHORT).show();
             }
         }
     }
@@ -846,7 +850,7 @@ public final class M3Panel extends Activity {
         Volume(Context c, boolean wide) {
             super(c);
             this.wide = wide;
-            setContentDescription("Volume");
+            setContentDescription(M3Lang.t("Volume"));
             setAccessibilityLiveRegion(ACCESSIBILITY_LIVE_REGION_NONE);
             setFocusable(true);
             setDefaultFocusHighlightEnabled(false);
@@ -982,7 +986,7 @@ public final class M3Panel extends Activity {
         Dimmer(Context c, boolean wide) {
             super(c);
             this.wide = wide;
-            setContentDescription("Dim screen");
+            setContentDescription(M3Lang.t("Dim screen"));
             setAccessibilityLiveRegion(ACCESSIBILITY_LIVE_REGION_NONE);
             setFocusable(true);
             setDefaultFocusHighlightEnabled(false);
@@ -996,7 +1000,7 @@ public final class M3Panel extends Activity {
             });
             setOnClickListener(v -> {
                 if (!ScreenDim.available()) {
-                    Toast.makeText(getContext(), "Enable M3 Home button accessibility service", Toast.LENGTH_SHORT).show();
+                    Toast.makeText(getContext(), M3Lang.t("Enable M3 Home button accessibility service"), Toast.LENGTH_SHORT).show();
                     return;
                 }
                 if (wide) {

@@ -488,7 +488,7 @@ public class M3Settings extends Activity {
 
         section("Apps & Continue watching");
         int home = M3Data.homeApps(this).size();
-        row(R.drawable.m3_ic_apps, "Your apps", home == 1 ? "1 app" : home + " apps", "Pick the apps in the first row of For you.",
+        row(R.drawable.m3_ic_apps, "Your apps", home == 0 ? M3Lang.t("no apps") : home == 1 ? M3Lang.t("1 app") : M3Lang.t("{0} apps", home), "Pick the apps in the first row of For you.",
                 this::showHomeApps, null);
         toggle(R.drawable.m3_ic_play, "Continue watching row", "Compact 16:9 row directly underneath Your apps.",
                 "row_continue", true);
@@ -663,7 +663,7 @@ public class M3Settings extends Activity {
         clear(MAIN, "Apps", "Manage your Home apps row, app icon style, Quick Settings shortcuts, and Android TV apps.");
         section("Home Row");
         int home = M3Data.homeApps(this).size();
-        row(R.drawable.m3_ic_apps, "Your apps on For you", home == 1 ? "1 app" : home + " apps",
+        row(R.drawable.m3_ic_apps, "Your apps on For you", home == 0 ? M3Lang.t("no apps") : home == 1 ? M3Lang.t("1 app") : M3Lang.t("{0} apps", home),
                 "Pick which apps appear in the top row of For you.", this::showHomeApps, null);
         choice(R.drawable.m3_ic_tune, "App icon style", "Wide banners or round icons on For you. The Apps tab keeps banners.",
                 new String[]{"Banners", "Circles"}, M3Data.opt(this, "circle_apps", false) ? 1 : 0,
@@ -804,8 +804,10 @@ public class M3Settings extends Activity {
             {"Now Playing", "music spotify podcasts media hero", "0"},
             {"Continue watching row", "nuvio watch next progress bar", "0"},
             {"Adaptive tile colors", "continue watching thumbnail color", "0"},
+            {"Home screen layout", "relaunch dock columns size app grid rows", "1"},
             {"Top of Home", "full screen backdrop card hero", "1"},
             {"Backdrop quality", "sharp balanced performance speed", "1"},
+            {"Custom Material 3 theme editor", "theme studio saved themes preset palette harmony", "1"},
             {"Colours", "accent theme palette artwork", "1"},
             {"Font", "google sans flex roboto typography", "1"},
             {"Pure black background", "oled dark theme", "1"},
@@ -819,11 +821,13 @@ public class M3Settings extends Activity {
             {"Weather location & units", "temperature celsius fahrenheit city ip", "3"},
             {"Screensaver position & size", "clock dream drifting glow oled", "4"},
             {"Quick settings panel & Dimmer", "brightness overlay slider tiles reorder hidden", "5"},
+            {"Panel transparency", "panel outline drop shadow opacity border", "5"},
             {"Add / pin app shortcuts", "quick settings apps favorite custom", "5"},
             {"Xperience add-on", "catalog manifest stremio", "6"},
             {"Nuvio", "player continue watching", "6"},
             {"Live TV apps & channels", "tivimate sparkle iptv sports", "6"},
             {"Storage & Cache cleaner", "free space mb clear image catalog cache", "7"},
+            {"Language", "translate locale pack japanese english", "8"},
             {"Home button & Updates", "setup wizard github version android tv settings", "8"}
     };
 
@@ -838,14 +842,16 @@ public class M3Settings extends Activity {
         list.addView(results, rlp);
         Runnable filter = () -> {
             results.removeAllViews();
-            String q = box.getText().toString().trim().toLowerCase(java.util.Locale.ROOT);
+            String q = box.getText().toString().trim().toLowerCase(java.util.Locale.getDefault());
             int hits = 0;
             for (String[] entry : SEARCH_INDEX) {
                 int cat = Integer.parseInt(entry[2]);
-                String hay = (entry[0] + " " + entry[1] + " " + CAT_NAMES[cat]).toLowerCase(java.util.Locale.ROOT);
+                String hay = (entry[0] + " " + entry[1] + " " + CAT_NAMES[cat] + " "
+                        + M3Lang.t(entry[0]) + " " + M3Lang.t(entry[1]) + " " + M3Lang.t(CAT_NAMES[cat]))
+                        .toLowerCase(java.util.Locale.getDefault());
                 if (q.isEmpty() || hay.contains(q)) {
                     LinearLayout item = rows.row(CAT_ICONS[cat], null, entry[0], CAT_NAMES[cat], null,
-                            () -> help.setText("In " + CAT_NAMES[cat]), () -> {
+                            () -> help.setText(M3Lang.t("In") + " " + M3Lang.t(CAT_NAMES[cat])), () -> {
                                 ((InputMethodManager) getSystemService(INPUT_METHOD_SERVICE)).hideSoftInputFromWindow(box.getWindowToken(), 0);
                                 selectCategory(cat, true);
                             }, null);
@@ -897,8 +903,8 @@ public class M3Settings extends Activity {
 
         section("Live TV");
         List<String> live = M3Data.liveApps(this);
-        row(R.drawable.m3_ic_live, "Live TV apps", live.isEmpty() ? "None" : live.size() == 1
-                        ? M3Data.appLabel(this, live.get(0)) : live.size() + " apps",
+        row(R.drawable.m3_ic_live, "Live TV apps", live.isEmpty() ? M3Lang.t("no apps") : live.size() == 1
+                        ? M3Data.appLabel(this, live.get(0)) : M3Lang.t("{0} apps", live.size()),
                 "The apps on the Live tab.", this::showLiveApps, null);
         toggle(R.drawable.m3_ic_live, "Recent channels", "Channels you watched last, on the Live tab.", M3Live.KEYS[M3Live.RECENT], true);
         toggle(R.drawable.m3_ic_live, "Favourite channels", "Your favourites and what's on them now.", M3Live.KEYS[M3Live.FAVOURITES], true);
@@ -1098,7 +1104,7 @@ public class M3Settings extends Activity {
         }, null);
 
         section("Updates");
-        updateRow("Check for updates", "Version " + M3Update.installed(this));
+        updateRow("Check for updates", M3Lang.t("Version {0}", M3Update.installed(this)));
         toggle(R.drawable.m3_ic_info, "Check automatically", "Checks GitHub once a day while Home is on screen.", "update_auto", true);
         rows.round();
         lockRightPaneFocus();
@@ -1149,7 +1155,7 @@ public class M3Settings extends Activity {
         clk.setText(android.text.format.DateFormat.getTimeFormat(this).format(new java.util.Date()));
         head.addView(clk, new LinearLayout.LayoutParams(0, -2, 1));
         TextView tag = text(8, M3Style.flex(650, 100), M3Style.primary);
-        tag.setText(qsMovingId != null ? "ARROWS MOVE \u00b7 OK TO PLACE" : PanelButtons.on(this) ? "OK: EDIT \u00b7 HOLD OK: MOVE" : "PANEL OFF");
+        tag.setText(M3Lang.t(qsMovingId != null ? "ARROWS MOVE \u00b7 OK TO PLACE" : PanelButtons.on(this) ? "OK: EDIT \u00b7 HOLD OK: MOVE" : "PANEL OFF"));
         head.addView(tag);
         card.addView(head, new LinearLayout.LayoutParams(-1, -2));
 
@@ -1794,12 +1800,12 @@ public class M3Settings extends Activity {
         String defName = M3Data.optString(this, M3Style.KEY_SAVED_NAME);
         if (defName == null || defName.isEmpty()) defName = "My Theme " + (existing.size() + 1);
         android.app.AlertDialog.Builder b = new android.app.AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert);
-        b.setTitle("Save custom theme");
+        b.setTitle(M3Lang.t("Save custom theme"));
         android.widget.EditText input = new android.widget.EditText(this);
         input.setText(defName);
         input.setSelection(defName.length());
         input.setSingleLine(true);
-        input.setHint("Theme name");
+        input.setHint(M3Lang.t("Theme name"));
         b.setView(input);
         b.setPositiveButton("Save", (d, w) -> {
             String n = input.getText().toString().trim();
@@ -2340,7 +2346,7 @@ public class M3Settings extends Activity {
             boolean connected = false;
             try (LocalAdb adb = new LocalAdb()) {
                 adb.connect(this, 5555, () -> main.post(() -> status.setText(
-                        "On the TV: choose Allow (tick \u201cAlways allow from this computer\u201d).")));
+                        M3Lang.t("On the TV: choose Allow (tick \u201cAlways allow from this computer\u201d)."))));
                 connected = true;
                 main.post(() -> status.setText(M3Lang.t("Working\u2026")));
                 said = work.run(adb);
@@ -2631,7 +2637,7 @@ public class M3Settings extends Activity {
                     if (isFinishing()) return;
                     if (!ok) { status.setText(M3Lang.t("That link didn't answer as an add-on. Check it and try again.")); return; }
                     M3Data.setXperience(this, url);
-                    Toast.makeText(this, "Xperience connected", Toast.LENGTH_SHORT).show();
+                    Toast.makeText(this, M3Lang.t("Xperience connected"), Toast.LENGTH_SHORT).show();
                     showMain(mainFocus);
                 });
             });

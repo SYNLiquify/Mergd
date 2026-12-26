@@ -695,9 +695,10 @@ public class M3Home extends Activity {
                 ilp.rightMargin = u(4);
                 top.addView(inputsBtn, ilp);
             }
-            addTopButton(top, R.drawable.m3_ic_search, this::openSearch);
+            addTopButton(top, R.drawable.m3_ic_search, this::openSearch).setContentDescription(M3Lang.t("Search"));
             micShown = M3Assistant.showMic(this);
-            if (micShown) addTopButton(top, R.drawable.m3_ic_mic, () -> assist(false)).setContentDescription("Google Assistant");
+            if (micShown) addTopButton(top, R.drawable.m3_ic_mic, () -> assist(false)).setContentDescription(M3Lang.t("Google Assistant"));
+            addTopButton(top, R.drawable.m3_ic_quick, this::showSettingsMenu).setContentDescription(M3Lang.t("Quick settings"));
             addTopButton(top, R.drawable.m3_ic_settings, () -> startActivity(new Intent(this, M3Settings.class)));
             tabBar.setVisibility(View.GONE);
         } else {
@@ -706,7 +707,7 @@ public class M3Home extends Activity {
             barLp.leftMargin = corner ? u(12) : 0;
             top.addView(tabBar, barLp);
             // Search sits by the tabs, as in the mockup; mic and settings by the clock.
-            addTopButton(top, R.drawable.m3_ic_search, this::openSearch);
+            addTopButton(top, R.drawable.m3_ic_search, this::openSearch).setContentDescription(M3Lang.t("Search"));
             top.addView(new View(this), new LinearLayout.LayoutParams(0, 1, 1));
             clock = text(18, M3Style.flex(650, 75));
             clock.setLetterSpacing(.02f);
@@ -715,7 +716,8 @@ public class M3Home extends Activity {
             addWeather(top);
             top.addView(clock, cp);
             micShown = M3Assistant.showMic(this);         // Launcher settings > Google Assistant
-            if (micShown) addTopButton(top, R.drawable.m3_ic_mic, () -> assist(false)).setContentDescription("Google Assistant");
+            if (micShown) addTopButton(top, R.drawable.m3_ic_mic, () -> assist(false)).setContentDescription(M3Lang.t("Google Assistant"));
+            addTopButton(top, R.drawable.m3_ic_quick, this::showSettingsMenu).setContentDescription(M3Lang.t("Quick settings"));
             addTopButton(top, R.drawable.m3_ic_settings, () -> startActivity(new Intent(this, M3Settings.class)));
         }
         // The top bar's ends are walls, like a row's: Right from settings and Left from Inputs stay put.
@@ -910,7 +912,7 @@ public class M3Home extends Activity {
         IconButton gear = iconButtons.get(iconButtons.size() - 1);
         boolean there = M3Update.available(this) != null;
         gear.setBadge(there);
-        gear.setContentDescription(there ? "Settings, update available" : "Settings");
+        gear.setContentDescription(M3Lang.t(there ? "Settings, update available" : "Settings"));
     }
 
     private void paintWeather() {
@@ -1503,7 +1505,8 @@ public class M3Home extends Activity {
                     if (!relaunchHome) {
                         Item more = new Item();
                         more.title = "All apps";
-                        more.meta = installed.size() + " apps";
+                        more.meta = installed.isEmpty() ? M3Lang.t("no apps")
+                                : installed.size() == 1 ? M3Lang.t("1 app") : M3Lang.t("{0} apps", installed.size());
                         more.description = "Every app on this TV.";
                         more.action = "apps";
                         l.add(more);
@@ -2352,7 +2355,9 @@ public class M3Home extends Activity {
     private void setHero(Item it, Row row) {
         if (it == heroItem) return;
         heroItem = it;
-        String chip = row == null ? null : row.kind == M3Data.FEATURE ? "LIVE TV" : row.title.toUpperCase(Locale.ROOT);
+        String chip = row == null ? null : row.kind == M3Data.FEATURE ? "LIVE TV"
+                : "Your apps".equals(row.title) ? "YOUR APPS"
+                : row.title == null ? null : M3Lang.t(row.title).toUpperCase(Locale.getDefault());
         if (it.chip != null) chip = it.chip;
         if (it == nowItem) chip = nowChip();
         String c = chip;
@@ -2534,7 +2539,7 @@ public class M3Home extends Activity {
         heroTitle.setText(title);
         heroChip.setText(M3Lang.t(chip));
         heroChip.setVisibility(chip == null ? View.INVISIBLE : View.VISIBLE);
-        heroMeta.setText(meta);
+        heroMeta.setText(M3Lang.t(meta));
         heroMeta.setVisibility(meta == null ? View.INVISIBLE : View.VISIBLE);
         heroDesc.setText(desc);
         heroDesc.setVisibility(desc == null || desc.isEmpty() ? noDesc() : View.VISIBLE);

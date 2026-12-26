@@ -621,7 +621,7 @@ public class M3Setup extends Activity {
         StringBuilder s = new StringBuilder();
         s.append(M3Data.nuvio(this) != null ? "Nuvio: ready.\n" : "Nuvio: not installed.\n");
         int live = M3Data.liveApps(this).size();
-        s.append("Live TV: ").append(live == 0 ? "no apps" : live == 1 ? "1 app" : live + " apps").append(".\n");
+        s.append("Live TV: ").append(live == 0 ? M3Lang.t("no apps") : live == 1 ? M3Lang.t("1 app") : M3Lang.t("{0} apps", live)).append(".\n");
         s.append(M3Data.hasXperience(this) ? "Xperience: connected.\n" : "Xperience: not connected.\n");
         s.append(homeResult != null ? homeResult : "");
         page(null, "You're all set", s + "\n\nTo change the top left button, hold OK on it. To run setup again, hold OK "

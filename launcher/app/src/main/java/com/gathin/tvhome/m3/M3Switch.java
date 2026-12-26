@@ -47,7 +47,7 @@ final class M3Switch extends View {
         invalidate();
     }
 
-    private void describe() { setContentDescription(on ? "On" : "Off"); }
+    private void describe() { setContentDescription(M3Lang.t(on ? "On" : "Off")); }
 
     @Override
     protected void onDetachedFromWindow() {

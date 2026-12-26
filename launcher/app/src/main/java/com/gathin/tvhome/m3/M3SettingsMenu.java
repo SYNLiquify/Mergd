@@ -41,7 +41,7 @@ public final class M3SettingsMenu extends Activity {
             try {
                 startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
             } catch (ActivityNotFoundException | SecurityException e) {
-                Toast.makeText(this, "Couldn't open that", Toast.LENGTH_SHORT).show();
+                Toast.makeText(this, M3Lang.t("Couldn't open that"), Toast.LENGTH_SHORT).show();
             }
             finish();
         });
