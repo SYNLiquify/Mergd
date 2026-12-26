@@ -2401,11 +2401,10 @@ public class M3Settings extends Activity {
 
     /** release: a newer one that can be installed from here, or null. */
     private void showUpdate(String message, M3Update.Release release) {
-        clear(UPDATE, "Updates", "You have M3 Home " + M3Update.installed(this) + ". Updates come from its releases on "
-                + "GitHub. Your settings stay.");
-        status.setText(message);
+        clear(UPDATE, "Updates", M3Lang.t("You have M3 Home {0}. Updates come from its releases on GitHub. Your settings stay.", M3Update.installed(this)));
+        status.setText(M3Lang.t(message));
         section("M3 Home");
-        if (release != null) row(R.drawable.m3_ic_open, "Install version " + release.version, null, "Downloads it, then "
+        if (release != null) row(R.drawable.m3_ic_open, M3Lang.t("Install version {0}", release.version), null, "Downloads it, then "
                 + "Android asks you to confirm. The first time, it may ask you to allow M3 Home to install apps. If the "
                 + "Home button stops working afterwards, turn on \u201cM3 Home button\u201d in Accessibility.",
                 () -> installUpdate(release), null);
@@ -2425,12 +2424,11 @@ public class M3Settings extends Activity {
                     said = "You have the latest version.";
                 } else if (!getResources().getBoolean(R.bool.m3_setup_wizard)) {
                     // A build made for one TV holds its remote's buttons; the public APK would replace them.
-                    said = "Version " + r.version + " is out. This copy was built for this TV's remote, so update it "
-                            + "from the computer you installed it with.";
+                    said = M3Lang.t("Version {0} is out. This copy was built for this TV's remote, so update it from the computer you installed it with.", r.version);
                 } else if (r.url.isEmpty()) {
-                    said = "Version " + r.version + " is out, but it can't be downloaded from here.";
+                    said = M3Lang.t("Version {0} is out, but it can't be downloaded from here.", r.version);
                 } else {
-                    said = "Version " + r.version + " is out.";
+                    said = M3Lang.t("Version {0} is out.", r.version);
                     found = r;
                 }
             } catch (Exception e) {

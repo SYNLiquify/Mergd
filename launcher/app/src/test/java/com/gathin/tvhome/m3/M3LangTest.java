@@ -83,4 +83,18 @@ public class M3LangTest {
             assertEquals("6 件中 1 件", M3Lang.t("{0} of {1}", 1, 6));
         });
     }
+
+    @Test
+    public void updateFlowKeysTranslateInJapaneseAndDoubleWrappingIsIdempotent() throws Exception {
+        withActiveMap(loadJaPack(), () -> {
+            String help = M3Lang.t("You have M3 Home {0}. Updates come from its releases on GitHub. Your settings stay.", "2.0.0");
+            assertFalse(help.contains("You have M3 Home"));
+            assertTrue(help.contains("2.0.0"));
+
+            String once = M3Lang.t("Version {0} is out.", "2.0.0");
+            assertFalse(once.contains("Version "));
+            assertTrue(once.contains("2.0.0"));
+            assertEquals(once, M3Lang.t(once));
+        });
+    }
 }

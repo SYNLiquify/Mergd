@@ -29,9 +29,22 @@ public class M3UpdateTest {
     @Test
     public void ignoresWhatIsNotOurRelease() {
         assertEquals("1.4.0", M3Update.version("m3-home-v1.4.0"));
-        assertEquals("", M3Update.version("v3.7"));
+        assertEquals("2.0.0", M3Update.version("v2.0.0"));
+        assertEquals("2.0.0", M3Update.version("m3-home-v2.0.0"));
+        assertEquals("", M3Update.version("release-3.7"));
+        assertEquals("", M3Update.version("3.7"));
         assertFalse(M3Update.newer("", "1.4.0"));
         assertFalse(M3Update.newer("2.0-beta", "1.4.0"));
         assertFalse(M3Update.newer("99999999999", "1.4.0"));
+    }
+
+    @Test
+    public void acceptsEitherReleaseAssetNameAndRejectsDebug() {
+        assertTrue(M3Update.matchesAsset("app-release.apk"));
+        assertTrue(M3Update.matchesAsset("m3-home.apk"));
+        assertFalse(M3Update.matchesAsset("app-debug.apk"));
+        assertFalse(M3Update.matchesAsset("app-general.apk"));
+        assertFalse(M3Update.matchesAsset(""));
+        assertFalse(M3Update.matchesAsset(null));
     }
 }

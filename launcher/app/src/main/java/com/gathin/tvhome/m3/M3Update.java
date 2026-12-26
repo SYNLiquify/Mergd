@@ -37,8 +37,9 @@ import java.util.function.IntConsumer;
  * Android's own installer asks before it installs and refuses an APK signed with another key.
  */
 final class M3Update {
-    private static final String LATEST = "https://api.github.com/repos/saranshma/m3-home/releases/latest";
-    private static final String TAG_PREFIX = "m3-home-v", ASSET = "m3-home.apk";
+    private static final String LATEST = "https://api.github.com/repos/SYNLiquify/m3-home/releases/latest";
+    private static final String[] TAG_PREFIXES = { "m3-home-v", "v" };
+    private static final String[] ASSETS = { "app-release.apk", "m3-home.apk" };
     private static final long MAX_APK = 50L * 1024 * 1024;
 
     private static final long DAY_MS = 24 * 60 * 60_000L, RETRY_MS = 60 * 60_000L;
@@ -115,9 +116,10 @@ final class M3Update {
             for (int i = 0; i < assets.length(); i++) {
                 JSONObject a = assets.getJSONObject(i);
                 String digest = a.optString("digest");
-                if (!ASSET.equals(a.optString("name")) || !digest.startsWith("sha256:")) continue;
+                if (!matchesAsset(a.optString("name")) || !digest.startsWith("sha256:")) continue;
                 release.url = a.getString("browser_download_url");
                 release.sha256 = digest.substring("sha256:".length());
+                break;
             }
             return release;
         } finally {
@@ -125,9 +127,19 @@ final class M3Update {
         }
     }
 
-    /** "m3-home-v1.4.0" -> "1.4.0"; anything else isn't one of ours. */
+    /** Accepts either canonical release APK filename attached to a fork release. */
+    static boolean matchesAsset(String name) {
+        if (name == null) return false;
+        for (String a : ASSETS) if (a.equals(name)) return true;
+        return false;
+    }
+
+    /** "m3-home-v1.4.0" or "v1.4.0" -> "1.4.0"; anything else isn't one of ours. */
     static String version(String tag) {
-        return tag.startsWith(TAG_PREFIX) ? tag.substring(TAG_PREFIX.length()) : "";
+        for (String prefix : TAG_PREFIXES) {
+            if (tag.startsWith(prefix)) return tag.substring(prefix.length());
+        }
+        return "";
     }
 
     /** Compared number by number, so 1.10 is newer than 1.9. Something that isn't a version is never newer. */
