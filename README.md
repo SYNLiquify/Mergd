@@ -17,7 +17,7 @@ A clean, lightweight Material 3 Expressive home screen launcher for Android TV a
 ## Install
 
 1. **Run/uninstall `cleanyourtv` first** if you previously installed it (so it is no longer registered as a HOME app or running its home-button service).
-2. Download the release APK from the [Releases](https://github.com/SYNLiquify/m3-home/releases) page.
+2. Download the release APK from the [Releases](https://github.com/SYNLiquify/Mergd/releases) page.
 3. On your TV, enable **Install unknown apps** for your file manager or downloader (or install over ADB with `adb install -r <apk>`).
 4. Sideload and install the APK.
 5. Open **M3 Home** and set it as your default **HOME** app (via the built-in setup flow, the TV's **Settings → Apps → Default apps → Home app**, or `adb shell cmd package set-home-activity com.gathin.tvhome/.m3.M3Home`).

@@ -34,7 +34,7 @@ import java.util.function.Supplier;
 /**
  * Downloadable language packs for M3 Home + RELaunch merged launcher.
  * English is built in; all 31 additional languages from RELaunch are downloaded on demand from
- * https://github.com/SYNLiquify/m3-home into files/languages/<tag>.json and can be deleted anytime.
+ * https://github.com/SYNLiquify/Mergd into files/languages/<tag>.json and can be deleted anytime.
  */
 public final class M3Lang {
     private static final String TAG = "M3Lang";
@@ -43,7 +43,7 @@ public final class M3Lang {
     public static final String KEY_AUTO_ATTEMPT_MS = "lang_auto_attempt_ms";
     static final long AUTO_RETRY_MS = 24L * 60L * 60L * 1000L;
     private static final String BASE =
-            "https://raw.githubusercontent.com/SYNLiquify/m3-home/main/launcher/app/src/main/lang/";
+            "https://raw.githubusercontent.com/SYNLiquify/Mergd/main/launcher/app/src/main/lang/";
     private static final int TIMEOUT_MS = 15000;
     private static final ExecutorService WORKER = Executors.newSingleThreadExecutor();
     private static final AtomicBoolean AUTO_INIT_IN_FLIGHT = new AtomicBoolean(false);
@@ -236,7 +236,7 @@ public final class M3Lang {
         return ok;
     }
 
-    /** Downloads a language pack from SYNLiquify/m3-home on GitHub and saves it to files/languages/<tag>.json. */
+    /** Downloads a language pack from SYNLiquify/Mergd on GitHub and saves it to files/languages/<tag>.json. */
     public static void install(Context context, String tag, Consumer<Boolean> done) {
         if (builtIn(tag)) {
             if (done != null) done.accept(true);

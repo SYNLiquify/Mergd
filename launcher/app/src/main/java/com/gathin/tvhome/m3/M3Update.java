@@ -37,7 +37,7 @@ import java.util.function.IntConsumer;
  * Android's own installer asks before it installs and refuses an APK signed with another key.
  */
 final class M3Update {
-    private static final String LATEST = "https://api.github.com/repos/SYNLiquify/m3-home/releases/latest";
+    private static final String LATEST = "https://api.github.com/repos/SYNLiquify/Mergd/releases/latest";
     private static final String[] TAG_PREFIXES = { "m3-home-v", "v" };
     /** Canonical fallback release APK names in deterministic selection priority. */
     private static final String[] ASSETS = {

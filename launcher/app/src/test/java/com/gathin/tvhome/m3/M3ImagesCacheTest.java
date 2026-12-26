@@ -228,7 +228,7 @@ public class M3ImagesCacheTest {
             writeSizedEntry(dir, "big_orphan", "https://images.metahub.space/background/medium/tt1111111/img", 200 * 1024, thirtyMinAgo);
             writeSizedEntry(dir, "small_recent", "https://image.tmdb.org/t/p/w342/small.jpg", 18 * 1024, thirtyMinAgo);
             // Non-image JSON/weather leftovers + legacy Metahub logo PNGs in cache/http/ (even 1m old) -> purged immediately
-            writeSizedEntry(dir, "lang_leak", "https://raw.githubusercontent.com/SYNLiquify/m3-home/main/launcher/app/src/main/lang/es.json", 24 * 1024, oneMinAgo);
+            writeSizedEntry(dir, "lang_leak", "https://raw.githubusercontent.com/SYNLiquify/Mergd/main/launcher/app/src/main/lang/es.json", 24 * 1024, oneMinAgo);
             writeSizedEntry(dir, "wx_leak", "https://api.open-meteo.com/v1/forecast?latitude=1&longitude=2", 263, oneMinAgo);
             writeSizedEntry(dir, "legacy_logo", "https://images.metahub.space/logo/medium/tt0460649/img", 190 * 1024, oneMinAgo);
 
