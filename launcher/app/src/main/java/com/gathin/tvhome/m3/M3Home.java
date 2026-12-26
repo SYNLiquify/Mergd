@@ -93,7 +93,7 @@ public class M3Home extends Activity {
     private boolean micShown;
     private int advanceMs = 10_000;
     private boolean fixedAccent, nowEnabled = true, relaunchHome, rlShowHero = true;
-    private int rlDockCols = 4, rlGridCols = 5, rlGridRows = 0;
+    private int rlDockCols = 4, rlGridCols = 5, rlGridRows = 0, rlDockSize = 1;
     private TextView rlGreeting, rlDate, rlDockTitle;
     private View rlDivider;
     private FrameLayout content, heroCard;
@@ -274,6 +274,7 @@ public class M3Home extends Activity {
         settingsRev = M3Data.settingsRev(this);
         relaunchHome = M3Data.opt(this, "home_relaunch", false);
         rlDockCols = Math.max(4, Math.min(7, M3Data.optInt(this, "rl_dock_cols", 4)));
+        rlDockSize = Math.max(0, Math.min(2, M3Data.optInt(this, "rl_dock_size", 1)));
         rlGridCols = Math.max(4, Math.min(6, M3Data.optInt(this, "rl_grid_cols", 5)));
         rlGridRows = Math.max(0, Math.min(4, M3Data.optInt(this, "rl_grid_rows", 0)));
         rlShowHero = M3Data.opt(this, "rl_hero", true);
@@ -2174,13 +2175,21 @@ public class M3Home extends Activity {
 
     // ------------------------------------------------------------------ focus and hero
 
+    private int dockSideMargin() {
+        // 0 Compact (56u), 1 Normal (36u), 2 Wide (20u)
+        return rlDockSize == 0 ? 56 : rlDockSize == 2 ? 20 : 36;
+    }
+
     private int dockCardW() {
-        // Dock container: 960 - 80 (40u margins) = 880u; inner width: 880 - 28 (14u padding) = 852u.
-        return (852 - (rlDockCols - 1) * 12) / rlDockCols;
+        // Inner RecyclerView width = (960 - 2 * sideMargin) - 16 (8u padding each side).
+        // Each dock card has leftMargin = rightMargin = 6u (12u total per card), so all rlDockCols fit with ZERO scroll!
+        int inner = (960 - 2 * dockSideMargin()) - 16;
+        return Math.max(80, (inner / rlDockCols) - 12);
     }
 
     private int dockCardH() {
-        return Math.min(108, Math.round(dockCardW() * 9f / 16f));
+        int cap = rlDockSize == 0 ? 96 : rlDockSize == 2 ? 124 : 112;
+        return Math.min(cap, Math.round(dockCardW() * 9f / 16f));
     }
 
     private int rowsTopUnits() {
@@ -3498,8 +3507,11 @@ public class M3Home extends Activity {
             Card c = new Card(parent.getContext(), kind);
             int[] s = cardSize(kind);
             RecyclerView.LayoutParams lp = new RecyclerView.LayoutParams(s[0], s[1]);
-            if (kind == M3Data.GRID) lp.leftMargin = lp.rightMargin = u(GRID_GAP / 2);
-            else lp.rightMargin = u(kind == M3Data.GENRE || kind == M3Data.CIRCLE ? 16 : 14);
+            if (kind == M3Data.GRID || (relaunchHome && kind == M3Data.APP)) {
+                lp.leftMargin = lp.rightMargin = u(GRID_GAP / 2);
+            } else {
+                lp.rightMargin = u(kind == M3Data.GENRE || kind == M3Data.CIRCLE ? 16 : 14);
+            }
             c.setLayoutParams(lp);
             return new RecyclerView.ViewHolder(c) {};
         }
@@ -3638,10 +3650,15 @@ public class M3Home extends Activity {
                 dockBg.setStroke(u(1.2f), M3Style.withAlpha(M3Style.onSurface, 0.18f));
                 h.cards.setBackground(dockBg);
                 h.cards.setElevation(u(16));
+                int sideM = dockSideMargin();
                 LinearLayout.LayoutParams clp = (LinearLayout.LayoutParams) h.cards.getLayoutParams();
-                clp.setMargins(u(40), u(8), u(40), u(16));
+                clp.setMargins(u(sideM), u(8), u(sideM), u(16));
                 h.cards.setLayoutParams(clp);
-                h.cards.setPadding(u(14), u(12), u(14), u(12));
+                // Center any 1-3u integer rounding remainder symmetrically so left & right edges are identical!
+                int exactRowW = rlDockCols * (dockCardW() + 12);
+                int boxW = 960 - 2 * sideM;
+                int padH = Math.max(8, (boxW - exactRowW) / 2);
+                h.cards.setPadding(u(padH), u(12), u(padH), u(12));
             } else {
                 h.title.setText(r.title);
                 h.title.setTextSize(TypedValue.COMPLEX_UNIT_PX, u(16));

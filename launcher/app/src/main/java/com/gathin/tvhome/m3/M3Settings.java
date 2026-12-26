@@ -488,10 +488,16 @@ public class M3Settings extends Activity {
                 });
         if (relaunch) {
             section("RELaunch Layout Options");
-            int dockCols = Math.max(4, Math.min(7, M3Data.optInt(this, "rl_dock_cols", 5)));
-            choice(R.drawable.m3_ic_apps, "Dock columns", "How many pinned apps fit across the RELaunch dock row.",
+            int dockCols = Math.max(4, Math.min(7, M3Data.optInt(this, "rl_dock_cols", 4)));
+            choice(R.drawable.m3_ic_apps, "Dock columns", "How many pinned apps fit across the RELaunch dock row without scrolling.",
                     new String[]{"4 apps", "5 apps", "6 apps", "7 apps"}, dockCols - 4, i -> {
                         M3Data.setOpt(this, "rl_dock_cols", i + 4);
+                        renderHomePreview();
+                    });
+            int dockSize = Math.max(0, Math.min(2, M3Data.optInt(this, "rl_dock_size", 1)));
+            choice(R.drawable.m3_ic_tune, "Dock size", "Width and height scale of the floating RELaunch bottom dock.",
+                    new String[]{"Compact", "Normal", "Wide"}, dockSize, i -> {
+                        M3Data.setOpt(this, "rl_dock_size", i);
                         renderHomePreview();
                     });
             int gridCols = Math.max(4, Math.min(6, M3Data.optInt(this, "rl_grid_cols", 5)));
@@ -1645,37 +1651,53 @@ public class M3Settings extends Activity {
     }
 
     private void showLanguages() {
-        clear(LANG_PAGE, "Language", "Choose a language. Packs not yet downloaded are fetched from GitHub; hold OK on a downloaded language to delete it.");
+        clear(LANG_PAGE, "Language", "Installed languages appear at the top for quick switching. Click any language below to download it; hold OK on a downloaded language to delete it.");
         String cur = M3Lang.savedTag(this);
-        section("Built-in");
+        List<String[]> installedList = new ArrayList<>();
+        List<String[]> availList = new ArrayList<>();
+        for (int idx = 1; idx < M3Lang.LANGUAGES.length; idx++) {
+            String[] entry = M3Lang.LANGUAGES[idx];
+            if (M3Lang.installed(this, entry[0])) installedList.add(entry);
+            else availList.add(entry);
+        }
+
+        section("Installed (" + (1 + installedList.size()) + ")");
         row(R.drawable.m3_ic_font, "System default", cur.isEmpty() ? "\u2713" : null,
                 "Follows your TV's system language (when installed), else English.", () -> {
             M3Lang.setSavedTag(this, "");
             refreshThemeLive(false);
             status.setText("Language set to System default.");
         }, null);
-        row(R.drawable.m3_ic_font, "English", "en".equalsIgnoreCase(cur) ? "\u2713" : "Built-in",
+        row(R.drawable.m3_ic_font, "English", "en".equalsIgnoreCase(cur) ? "\u2713 Active" : "Built-in",
                 "Always built into the launcher.", () -> {
             M3Lang.setSavedTag(this, "en");
             refreshThemeLive(false);
             status.setText("Language set to English.");
         }, null);
-
-        section("Downloadable languages (" + (M3Lang.LANGUAGES.length - 1) + ")");
-        for (int idx = 1; idx < M3Lang.LANGUAGES.length; idx++) {
-            String tag = M3Lang.LANGUAGES[idx][0];
-            String nativeName = M3Lang.LANGUAGES[idx][1];
-            boolean have = M3Lang.installed(this, tag);
+        for (String[] entry : installedList) {
+            String tag = entry[0], nativeName = entry[1];
             boolean active = tag.equalsIgnoreCase(cur);
-            String val = active ? "\u2713 Active" : have ? "Installed (" + formatBytes(M3Lang.size(this, tag)) + ")" : "Download";
+            String val = active ? "\u2713 Active" : formatBytes(M3Lang.size(this, tag));
             View r = row(R.drawable.m3_ic_font, nativeName, val,
-                    have ? "OK: switch to " + nativeName + ". Hold OK: delete downloaded pack."
-                            : "Press OK to download " + nativeName + " language pack from GitHub.", () -> {
-                if (M3Lang.installed(this, tag)) {
-                    M3Lang.setSavedTag(this, tag);
-                    refreshThemeLive(false);
-                    status.setText("Language switched to " + nativeName + ".");
-                } else {
+                    "OK: switch to " + nativeName + ". Hold OK: delete downloaded pack.", () -> {
+                M3Lang.setSavedTag(this, tag);
+                refreshThemeLive(false);
+                status.setText("Language switched to " + nativeName + ".");
+            }, null);
+            r.setOnLongClickListener(v -> {
+                M3Lang.delete(this, tag);
+                showLanguages();
+                status.setText("Deleted " + nativeName + " pack.");
+                return true;
+            });
+        }
+
+        if (!availList.isEmpty()) {
+            section("Downloadable languages (" + availList.size() + ")");
+            for (String[] entry : availList) {
+                String tag = entry[0], nativeName = entry[1];
+                row(R.drawable.m3_ic_font, nativeName, "Download",
+                        "Press OK to download " + nativeName + " language pack from GitHub.", () -> {
                     status.setText("Downloading " + nativeName + "\u2026");
                     M3Lang.install(this, tag, ok -> {
                         if (isDestroyed()) return;
@@ -1687,15 +1709,7 @@ public class M3Settings extends Activity {
                             status.setText("Could not download " + nativeName + ". Check internet connection.");
                         }
                     });
-                }
-            }, null);
-            if (have) {
-                r.setOnLongClickListener(v -> {
-                    M3Lang.delete(this, tag);
-                    showLanguages();
-                    status.setText("Deleted " + nativeName + " pack.");
-                    return true;
-                });
+                }, null);
             }
         }
         rows.round();
