@@ -16,15 +16,20 @@ import java.io.InputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.Iterator;
 import java.util.LinkedHashSet;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.BiConsumer;
 import java.util.function.Consumer;
+import java.util.function.Supplier;
 
 /**
  * Downloadable language packs for M3 Home + RELaunch merged launcher.
@@ -34,10 +39,15 @@ import java.util.function.Consumer;
 public final class M3Lang {
     private static final String TAG = "M3Lang";
     public static final String KEY_LANG = "launcher_lang";
+    public static final String KEY_AUTO_INIT_DONE = "lang_auto_init_done";
+    public static final String KEY_AUTO_ATTEMPT_MS = "lang_auto_attempt_ms";
+    static final long AUTO_RETRY_MS = 24L * 60L * 60L * 1000L;
     private static final String BASE =
             "https://raw.githubusercontent.com/SYNLiquify/m3-home/main/launcher/app/src/main/lang/";
     private static final int TIMEOUT_MS = 15000;
     private static final ExecutorService WORKER = Executors.newSingleThreadExecutor();
+    private static final AtomicBoolean AUTO_INIT_IN_FLIGHT = new AtomicBoolean(false);
+    private static volatile boolean autoInitAttemptedThisSession = false;
     private static final Map<String, Map<String, String>> CACHE = new HashMap<>();
     private static volatile Map<String, String> activeMap = null;
     private static volatile String activeTag = "en";
@@ -389,17 +399,191 @@ public final class M3Lang {
         }
     }
 
-    private static String bestTag(Iterable<String> tags, Locale locale) {
-        if (locale == null || "en".equals(locale.getLanguage())) return null;
+    private static Locale systemLocale() {
+        return android.content.res.Resources.getSystem().getConfiguration().getLocales().get(0);
+    }
+
+    /** All downloadable (non-built-in) language pack tags listed in {@link #LANGUAGES}. */
+    static List<String> downloadableTags() {
+        List<String> tags = new ArrayList<>(LANGUAGES.length - 1);
+        for (String[] entry : LANGUAGES) {
+            if (!builtIn(entry[0])) tags.add(entry[0]);
+        }
+        return tags;
+    }
+
+    /** Maps a device locale to a downloadable pack tag, or null for English / unsupported locales. */
+    public static String resolveDownloadableTag(Locale locale) {
+        return bestTag(downloadableTags(), locale);
+    }
+
+    /** Pure tag resolution matching {@link #apply(Context)} for a given saved preference and installed packs. */
+    static String resolveTag(String saved, Locale sys, Iterable<String> installedTags) {
+        String clean = saved == null ? "" : saved.trim();
+        if (clean.isEmpty()) {
+            String best = bestTag(installedTags, sys);
+            return best != null ? best : "en";
+        }
+        if ("en".equalsIgnoreCase(clean)) return "en";
+        for (String tag : installedTags) {
+            if (clean.equalsIgnoreCase(tag)) return clean;
+        }
+        return "en";
+    }
+
+    /** Callback for first-run automatic system language installation. */
+    public interface AutoInstallCallback {
+        void onResult(String tag, boolean ok, String errorKey);
+    }
+
+    /**
+     * Normalizes legacy Android language codes (in-&gt;id, iw-&gt;he, no-&gt;nb) and maps Chinese
+     * script/region variants to the exact pack tags shipped in this repo.
+     */
+    static Locale normalizeLocale(Locale locale) {
+        if (locale == null) return null;
+        String lang = locale.getLanguage();
+        String country = locale.getCountry();
+        String script = locale.getScript();
+        if ("in".equalsIgnoreCase(lang)) lang = "id";
+        else if ("iw".equalsIgnoreCase(lang)) lang = "he";
+        else if ("no".equalsIgnoreCase(lang)) lang = "nb";
+        if ("zh".equalsIgnoreCase(lang)) {
+            if ("Hant".equalsIgnoreCase(script)
+                    || "TW".equalsIgnoreCase(country)
+                    || "HK".equalsIgnoreCase(country)
+                    || "MO".equalsIgnoreCase(country)) {
+                return Locale.forLanguageTag("zh-TW");
+            }
+            return Locale.forLanguageTag("zh-CN");
+        }
+        if (!lang.equalsIgnoreCase(locale.getLanguage())) {
+            StringBuilder b = new StringBuilder(lang);
+            if (!script.isEmpty()) b.append('-').append(script);
+            if (!country.isEmpty()) b.append('-').append(country);
+            return Locale.forLanguageTag(b.toString());
+        }
+        return locale;
+    }
+
+    /**
+     * Pure decision and orchestration core for first-run auto-install.
+     * Returns the pack tag whose download was started, or null if no download is needed.
+     */
+    static String runAutoInstall(
+            boolean alreadyDone,
+            String savedTag,
+            Locale sysLocale,
+            Set<String> installedTags,
+            long lastAttemptMs,
+            long nowMs,
+            Runnable recordAttempt,
+            Runnable markDone,
+            BiConsumer<String, Consumer<Boolean>> downloader,
+            Runnable applySystemDefault,
+            Supplier<String> errorSupplier,
+            AutoInstallCallback callback) {
+        if (alreadyDone) return null;
+        String cleanSaved = savedTag == null ? "" : savedTag.trim();
+        if (!cleanSaved.isEmpty()) {
+            markDone.run();
+            return null;
+        }
+        if (lastAttemptMs > 0L && nowMs - lastAttemptMs < AUTO_RETRY_MS) return null;
+        String tag = resolveDownloadableTag(sysLocale);
+        if (tag == null) {
+            markDone.run();
+            return null;
+        }
+        for (String have : installedTags) {
+            if (tag.equalsIgnoreCase(have)) {
+                markDone.run();
+                return null;
+            }
+        }
+        if (recordAttempt != null) recordAttempt.run();
+        downloader.accept(tag, ok -> {
+            if (ok) {
+                markDone.run();
+                applySystemDefault.run();
+                if (callback != null) callback.onResult(tag, true, null);
+            } else {
+                // Leave alreadyDone unset so a future launch can retry after the 24h throttle window.
+                if (callback != null) callback.onResult(tag, false, errorSupplier != null ? errorSupplier.get() : null);
+            }
+        });
+        return tag;
+    }
+
+    private static void markAutoInitDone(Context c) {
+        c.getSharedPreferences(M3Data.PREFS, Context.MODE_PRIVATE)
+                .edit().putBoolean(KEY_AUTO_INIT_DONE, true).apply();
+    }
+
+    private static long lastAutoAttemptMs(Context c) {
+        return c.getSharedPreferences(M3Data.PREFS, Context.MODE_PRIVATE)
+                .getLong(KEY_AUTO_ATTEMPT_MS, 0L);
+    }
+
+    private static void setLastAutoAttemptMs(Context c, long nowMs) {
+        c.getSharedPreferences(M3Data.PREFS, Context.MODE_PRIVATE)
+                .edit().putLong(KEY_AUTO_ATTEMPT_MS, nowMs).apply();
+    }
+
+    /**
+     * First-run hook: if the user is on "System default" and the device locale is a supported non-English
+     * language whose pack is not yet installed, downloads it via {@link #install}, applies it, and calls
+     * {@code onInstalled} on the main thread. Throttled to at most one attempt per 24 hours on failure;
+     * never blocks and stays silently on English if offline.
+     */
+    public static void maybeAutoInstallSystemPack(Context context, Runnable onInstalled) {
+        autoInstallSystemLanguage(context, (tag, ok, err) -> {
+            if (ok && onInstalled != null) onInstalled.run();
+        });
+    }
+
+    /**
+     * First-run hook: if the device's system locale is non-English and its pack is not yet installed,
+     * downloads and installs the pack via {@link #install}, selects "System default", and notifies {@code callback}.
+     * Never blocks; on failure stays on English and retries after 24 hours.
+     */
+    public static void autoInstallSystemLanguage(Context context, AutoInstallCallback callback) {
+        Context ctx = context.getApplicationContext();
+        if (autoInitAttemptedThisSession || M3Data.opt(ctx, KEY_AUTO_INIT_DONE, false)) return;
+        if (!AUTO_INIT_IN_FLIGHT.compareAndSet(false, true)) return;
+        autoInitAttemptedThisSession = true;
+        long now = System.currentTimeMillis();
+        String started = runAutoInstall(
+                false,
+                savedTag(ctx),
+                systemLocale(),
+                installedTags(ctx),
+                lastAutoAttemptMs(ctx),
+                now,
+                () -> setLastAutoAttemptMs(ctx, now),
+                () -> markAutoInitDone(ctx),
+                (tag, done) -> install(ctx, tag, done),
+                () -> apply(ctx),
+                M3Lang::lastInstallError,
+                (tag, ok, err) -> {
+                    AUTO_INIT_IN_FLIGHT.set(false);
+                    if (callback != null) callback.onResult(tag, ok, err);
+                });
+        if (started == null) AUTO_INIT_IN_FLIGHT.set(false);
+    }
+
+    static String bestTag(Iterable<String> tags, Locale locale) {
+        Locale norm = normalizeLocale(locale);
+        if (norm == null || "en".equalsIgnoreCase(norm.getLanguage())) return null;
         String best = null;
         int bestScore = 0;
         for (String tag : tags) {
             Locale t = Locale.forLanguageTag(tag);
-            if (!t.getLanguage().equals(locale.getLanguage())) continue;
+            if (!t.getLanguage().equalsIgnoreCase(norm.getLanguage())) continue;
             int score = 1;
             if (t.getCountry().isEmpty() && t.getScript().isEmpty()) score = 2;
-            if (!t.getCountry().isEmpty() && t.getCountry().equals(locale.getCountry())) score = 3;
-            if (!t.getScript().isEmpty() && t.getScript().equals(locale.getScript())) score = 3;
+            if (!t.getCountry().isEmpty() && t.getCountry().equalsIgnoreCase(norm.getCountry())) score = 3;
+            if (!t.getScript().isEmpty() && t.getScript().equalsIgnoreCase(norm.getScript())) score = 3;
             if (score > bestScore) { best = tag; bestScore = score; }
         }
         return best;

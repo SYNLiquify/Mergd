@@ -236,9 +236,9 @@ public class M3Setup extends Activity {
     private void page(String chipText, String titleText, String bodyText, int icon) {
         chip.setText(chipText);
         chip.setVisibility(chipText == null ? View.GONE : View.VISIBLE);
-        title.setText(titleText);
+        title.setText(M3Lang.t(titleText));
         body.setMinLines(0);
-        body.setText(bodyText);
+        body.setText(M3Lang.t(bodyText));
         rows.clear();
         rows.scroll.setVisibility(View.GONE);
         decoBox.setVisibility(View.VISIBLE);
@@ -505,7 +505,7 @@ public class M3Setup extends Activity {
 
     /** One way to set Home; what it means shows on the left while it has focus, as in Launcher settings. */
     private void homeRow(int icon, String name, String tag, String text, Runnable action) {
-        rows.row(icon, null, name, tag, null, () -> body.setText(text), () -> { if (!busy) action.run(); }, null);
+        rows.row(icon, null, name, tag, null, () -> body.setText(M3Lang.t(text)), () -> { if (!busy) action.run(); }, null);
     }
 
     /** Option A: note the TV's launcher for stock_home_redirect, then open Accessibility to switch the helper on. */
@@ -611,7 +611,7 @@ public class M3Setup extends Activity {
     }
 
     private void status(String s, boolean error) {
-        status.setText(s);
+        status.setText(M3Lang.t(s));
         status.setTextColor(error ? 0xFFFFB4AB : M3Style.primary);   // M3 error tone on dark
     }
 
@@ -624,8 +624,7 @@ public class M3Setup extends Activity {
         s.append("Live TV: ").append(live == 0 ? M3Lang.t("no apps") : live == 1 ? M3Lang.t("1 app") : M3Lang.t("{0} apps", live)).append(".\n");
         s.append(M3Data.hasXperience(this) ? "Xperience: connected.\n" : "Xperience: not connected.\n");
         s.append(homeResult != null ? homeResult : "");
-        page(null, "You're all set", s + "\n\nTo change the top left button, hold OK on it. To run setup again, hold OK "
-                        + "on the settings button.",
+        page(null, "You're all set", s + "\n\n" + M3Lang.t("To change the top left button, hold OK on it. To run setup again, hold OK on the settings button."),
                 R.drawable.m3_ic_play);
         pill("Go to Home", R.drawable.m3_ic_play, this::finishSetup).requestFocus();
     }

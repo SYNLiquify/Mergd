@@ -2,12 +2,20 @@ package com.gathin.tvhome.m3;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 
 import org.json.JSONObject;
 import org.junit.Test;
 
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.HashSet;
+import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicReference;
 
 /** Verifies M3Lang format-string fallback, _pack_version precedence, and metadata key filtering. */
 public class M3LangTest {
@@ -97,5 +105,206 @@ public class M3LangTest {
             assertTrue(once.contains("2.0.0"));
             assertEquals(once, M3Lang.t(once));
         });
+    }
+
+    @Test
+    public void localeToDownloadableTagMappingCoversAllKeyLocalesAndUnsupported() {
+        // English locales are built-in -> no downloadable pack
+        assertNull(M3Lang.resolveDownloadableTag(Locale.ENGLISH));
+        assertNull(M3Lang.resolveDownloadableTag(Locale.US));
+        assertNull(M3Lang.resolveDownloadableTag(Locale.UK));
+        assertNull(M3Lang.resolveDownloadableTag(null));
+
+        // Regional, script & legacy Android locale variants
+        assertEquals("ja", M3Lang.resolveDownloadableTag(Locale.JAPAN));
+        assertEquals("ja", M3Lang.resolveDownloadableTag(Locale.JAPANESE));
+        assertEquals("pt-BR", M3Lang.resolveDownloadableTag(Locale.forLanguageTag("pt-BR")));
+        assertEquals("pt-PT", M3Lang.resolveDownloadableTag(Locale.forLanguageTag("pt-PT")));
+        assertEquals("pt-BR", M3Lang.resolveDownloadableTag(Locale.forLanguageTag("pt")));
+        assertEquals("es", M3Lang.resolveDownloadableTag(Locale.forLanguageTag("es")));
+        assertEquals("es", M3Lang.resolveDownloadableTag(Locale.forLanguageTag("es-ES")));
+        assertEquals("es-419", M3Lang.resolveDownloadableTag(Locale.forLanguageTag("es-419")));
+        assertEquals("zh-CN", M3Lang.resolveDownloadableTag(Locale.forLanguageTag("zh-CN")));
+        assertEquals("zh-TW", M3Lang.resolveDownloadableTag(Locale.forLanguageTag("zh-TW")));
+        assertEquals("zh-CN", M3Lang.resolveDownloadableTag(Locale.forLanguageTag("zh-Hans")));
+        assertEquals("zh-TW", M3Lang.resolveDownloadableTag(Locale.forLanguageTag("zh-Hant")));
+        assertEquals("zh-TW", M3Lang.resolveDownloadableTag(Locale.forLanguageTag("zh-HK")));
+        assertEquals("zh-TW", M3Lang.resolveDownloadableTag(Locale.forLanguageTag("zh-MO")));
+        assertEquals("zh-CN", M3Lang.resolveDownloadableTag(Locale.forLanguageTag("zh")));
+        assertEquals("id", M3Lang.resolveDownloadableTag(new Locale("in", "ID")));
+        assertEquals("he", M3Lang.resolveDownloadableTag(new Locale("iw", "IL")));
+        assertEquals("nb", M3Lang.resolveDownloadableTag(new Locale("no", "NO")));
+        assertEquals("sr-Latn", M3Lang.resolveDownloadableTag(Locale.forLanguageTag("sr-Latn-RS")));
+        assertEquals("fr", M3Lang.resolveDownloadableTag(Locale.FRANCE));
+
+        // Unsupported locales fall back to English (null)
+        assertNull(M3Lang.resolveDownloadableTag(Locale.forLanguageTag("sw-KE")));
+        assertNull(M3Lang.resolveDownloadableTag(Locale.forLanguageTag("tl-PH")));
+
+        // Every declared downloadable tag round-trips to itself
+        assertEquals(31, M3Lang.downloadableTags().size());
+        for (String tag : M3Lang.downloadableTags()) {
+            assertEquals("Round-trip failed for " + tag,
+                    tag, M3Lang.resolveDownloadableTag(Locale.forLanguageTag(tag)));
+        }
+    }
+
+    @Test
+    public void firstRunEnglishLocaleDoesNotRequestDownload() {
+        AtomicBoolean markedDone = new AtomicBoolean(false);
+        AtomicBoolean downloadRequested = new AtomicBoolean(false);
+        AtomicBoolean appliedSystemDefault = new AtomicBoolean(false);
+        AtomicBoolean callbackCalled = new AtomicBoolean(false);
+
+        String started = M3Lang.runAutoInstall(
+                false, "", Locale.US, Collections.emptySet(),
+                0L, 1000L, () -> { },
+                () -> markedDone.set(true),
+                (tag, done) -> { downloadRequested.set(true); done.accept(true); },
+                () -> appliedSystemDefault.set(true),
+                () -> null,
+                (tag, ok, err) -> callbackCalled.set(true));
+
+        assertNull(started);
+        assertFalse(downloadRequested.get());
+        assertFalse(appliedSystemDefault.get());
+        assertFalse(callbackCalled.get());
+        assertTrue(markedDone.get());
+    }
+
+    @Test
+    public void firstRunUnsupportedLocaleFallsBackToEnglishWithoutDownloadOrError() {
+        AtomicBoolean markedDone = new AtomicBoolean(false);
+        AtomicBoolean downloadRequested = new AtomicBoolean(false);
+        AtomicBoolean callbackCalled = new AtomicBoolean(false);
+
+        String started = M3Lang.runAutoInstall(
+                false, "", Locale.forLanguageTag("sw-KE"), Collections.emptySet(),
+                0L, 1000L, () -> { },
+                () -> markedDone.set(true),
+                (tag, done) -> { downloadRequested.set(true); done.accept(true); },
+                () -> { },
+                () -> null,
+                (tag, ok, err) -> callbackCalled.set(true));
+
+        assertNull(started);
+        assertFalse(downloadRequested.get());
+        assertFalse(callbackCalled.get());
+        assertTrue(markedDone.get());
+    }
+
+    @Test
+    public void firstRunNonEnglishLocaleDownloadsAndSelectsSystemDefault() {
+        AtomicBoolean markedDone = new AtomicBoolean(false);
+        AtomicBoolean attemptRecorded = new AtomicBoolean(false);
+        AtomicReference<String> downloadedTag = new AtomicReference<>();
+        AtomicReference<String> savedSelection = new AtomicReference<>("unset");
+        AtomicBoolean callbackOk = new AtomicBoolean(false);
+        Set<String> installed = new HashSet<>();
+
+        String started = M3Lang.runAutoInstall(
+                false, "", Locale.JAPAN, installed,
+                0L, 1000L, () -> attemptRecorded.set(true),
+                () -> markedDone.set(true),
+                (tag, done) -> {
+                    downloadedTag.set(tag);
+                    installed.add(tag);
+                    done.accept(true);
+                },
+                () -> savedSelection.set(""),
+                () -> null,
+                (tag, ok, err) -> {
+                    assertEquals("ja", tag);
+                    assertNull(err);
+                    callbackOk.set(ok);
+                });
+
+        assertEquals("ja", started);
+        assertEquals("ja", downloadedTag.get());
+        assertTrue(attemptRecorded.get());
+        assertTrue(markedDone.get());
+        assertEquals("", savedSelection.get());
+        assertTrue(callbackOk.get());
+        // Saved selection "" (System default) resolves to the installed system locale on subsequent launches
+        assertEquals("ja", M3Lang.resolveTag(savedSelection.get(), Locale.JAPAN, installed));
+    }
+
+    @Test
+    public void firstRunDownloadFailureStaysEnglishAndAllowsRetryAfter24Hours() {
+        AtomicBoolean markedDone = new AtomicBoolean(false);
+        AtomicBoolean appliedSystemDefault = new AtomicBoolean(false);
+        AtomicBoolean attemptRecorded = new AtomicBoolean(false);
+        AtomicReference<String> failedTag = new AtomicReference<>();
+        AtomicBoolean callbackOk = new AtomicBoolean(true);
+        Set<String> installed = new HashSet<>();
+
+        long t0 = 1_700_000_000_000L;
+        String started = M3Lang.runAutoInstall(
+                false, "", Locale.forLanguageTag("pt-BR"), installed,
+                0L, t0, () -> attemptRecorded.set(true),
+                () -> markedDone.set(true),
+                (tag, done) -> done.accept(false),
+                () -> appliedSystemDefault.set(true),
+                () -> null,
+                (tag, ok, err) -> {
+                    failedTag.set(tag);
+                    callbackOk.set(ok);
+                });
+
+        assertEquals("pt-BR", started);
+        assertEquals("pt-BR", failedTag.get());
+        assertTrue(attemptRecorded.get());
+        assertFalse(callbackOk.get());
+        assertFalse(markedDone.get());
+        assertFalse(appliedSystemDefault.get());
+        // Stays on built-in English while pack is not installed
+        assertEquals("en", M3Lang.resolveTag("", Locale.forLanguageTag("pt-BR"), installed));
+
+        // Throttled inside 24h window
+        AtomicBoolean retriedEarly = new AtomicBoolean(false);
+        assertNull(M3Lang.runAutoInstall(
+                false, "", Locale.forLanguageTag("pt-BR"), installed,
+                t0, t0 + M3Lang.AUTO_RETRY_MS - 1L, () -> { },
+                () -> { }, (t, d) -> retriedEarly.set(true), () -> { }, () -> null, null));
+        assertFalse(retriedEarly.get());
+
+        // Allowed again once 24h has elapsed
+        AtomicBoolean retriedLater = new AtomicBoolean(false);
+        assertEquals("pt-BR", M3Lang.runAutoInstall(
+                false, "", Locale.forLanguageTag("pt-BR"), installed,
+                t0, t0 + M3Lang.AUTO_RETRY_MS, () -> { },
+                () -> { }, (t, d) -> retriedLater.set(true), () -> { }, () -> null, null));
+        assertTrue(retriedLater.get());
+    }
+
+    @Test
+    public void firstRunSkippedWhenAlreadyDoneOrInstalledOrExplicitlyChosen() {
+        AtomicBoolean downloadRequested = new AtomicBoolean(false);
+        assertNull(M3Lang.runAutoInstall(
+                true, "", Locale.JAPAN, Collections.emptySet(),
+                0L, 1000L, () -> { },
+                () -> { }, (t, d) -> downloadRequested.set(true), () -> { }, () -> null, null));
+        assertNull(M3Lang.runAutoInstall(
+                false, "", Locale.JAPAN, Collections.singleton("ja"),
+                0L, 1000L, () -> { },
+                () -> { }, (t, d) -> downloadRequested.set(true), () -> { }, () -> null, null));
+        assertNull(M3Lang.runAutoInstall(
+                false, "en", Locale.JAPAN, Collections.emptySet(),
+                0L, 1000L, () -> { },
+                () -> { }, (t, d) -> downloadRequested.set(true), () -> { }, () -> null, null));
+        assertFalse(downloadRequested.get());
+    }
+
+    @Test
+    public void selectedSystemDefaultResolvesToDeviceLocaleWhenInstalled() {
+        Set<String> jaOnly = Collections.singleton("ja");
+        Set<String> ptBrOnly = Collections.singleton("pt-BR");
+        Set<String> both = new HashSet<>(Arrays.asList("ja", "fr"));
+
+        assertEquals("ja", M3Lang.resolveTag("", Locale.JAPAN, jaOnly));
+        assertEquals("pt-BR", M3Lang.resolveTag("", Locale.forLanguageTag("pt-BR"), ptBrOnly));
+        assertEquals("en", M3Lang.resolveTag("", Locale.JAPAN, Collections.emptySet()));
+        assertEquals("en", M3Lang.resolveTag("", Locale.US, jaOnly));
+        assertEquals("fr", M3Lang.resolveTag("fr", Locale.JAPAN, both));
     }
 }

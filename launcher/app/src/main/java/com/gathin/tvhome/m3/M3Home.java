@@ -283,6 +283,9 @@ public class M3Home extends Activity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         M3Style.init(this);
+        M3Lang.maybeAutoInstallSystemPack(this, () -> {
+            if (!isFinishing() && !isDestroyed()) recreate();
+        });
         readSettings();
         M3Images.init(this);
         buildUi();

@@ -87,8 +87,8 @@ final class M3Assistant {
             if (!with.equals(list)) adb.shell("settings put secure enabled_accessibility_services '" + with + "'");
             adb.shell("settings put secure accessibility_enabled 1");
             for (int i = 0; i < 40 && !HomeKeyService.isRunning(); i++) Thread.sleep(200);
-            if (!HomeKeyService.isRunning()) throw new Refused("The Home button helper didn't start, so nothing was "
-                    + "switched on. Turn on “M3 Home button” in Accessibility and try again.");
+            if (!HomeKeyService.isRunning()) throw new Refused(M3Lang.t("The Home button helper didn't start, so nothing was "
+                    + "switched on. Turn on \u201cM3 Home button\u201d in Accessibility and try again."));
             reloadHelper();
             adb.shell("pm enable --user 0 " + GOOGLE_HOME);
             if (!on(c)) throw new Refused("The TV didn't let Google's launcher be turned on.");
@@ -104,8 +104,8 @@ final class M3Assistant {
     static void turnOff(Context c, LocalAdb adb) throws IOException {
         String pkg = c.getPackageName();
         String probe = adb.shell("pm list packages --user 0 com.smartdevice.global.service && pm list users && echo probed");
-        if (!safeToTurnOff(probe)) throw new Refused("On this TV, turning off Google's launcher can break the remote's "
-                + "app buttons, so it stays on.");
+        if (!safeToTurnOff(probe)) throw new Refused(M3Lang.t("On this TV, turning off Google's launcher can break the remote's "
+                + "app buttons, so it stays on."));
         adb.shell("cmd package set-home-activity --user 0 " + pkg + "/" + M3Home.class.getName());
         adb.shell("pm disable-user --user 0 " + GOOGLE_HOME);
         if (!M3Setup.lastLine(adb.shell(HOME_QUERY)).startsWith(pkg + "/")) {   // Home would be left to nothing
