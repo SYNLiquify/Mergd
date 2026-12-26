@@ -39,8 +39,14 @@ import java.util.function.IntConsumer;
 final class M3Update {
     private static final String LATEST = "https://api.github.com/repos/SYNLiquify/m3-home/releases/latest";
     private static final String[] TAG_PREFIXES = { "m3-home-v", "v" };
-    /** Canonical release APK names in deterministic selection priority (general edition supports in-app updates). */
-    private static final String[] ASSETS = { "app-general.apk", "m3-home.apk", "app-release.apk" };
+    /** Canonical fallback release APK names in deterministic selection priority. */
+    private static final String[] ASSETS = {
+            "app-universal-general.apk",
+            "app-general.apk",
+            "m3-home.apk",
+            "app-universal-release.apk",
+            "app-release.apk"
+    };
     private static final long MAX_APK = 50L * 1024 * 1024;
 
     private static final long DAY_MS = 24 * 60 * 60_000L, RETRY_MS = 60 * 60_000L;
@@ -131,10 +137,29 @@ final class M3Update {
         }
     }
 
+    private static String primaryAbi() {
+        String[] abis = Build.SUPPORTED_ABIS;
+        return abis != null && abis.length > 0 && abis[0] != null ? abis[0] : "";
+    }
+
     /** Returns priority rank (0 = highest) for a release asset name, or -1 if ignored. */
     static int assetRank(String name) {
-        if (name == null) return -1;
-        for (int i = 0; i < ASSETS.length; i++) if (ASSETS[i].equals(name)) return i;
+        return assetRank(name, primaryAbi());
+    }
+
+    /**
+     * Prefers the general APK matching {@code primaryAbi}, then falls back to universal/legacy release names.
+     * Rejects debug APKs and splits built for a different ABI.
+     */
+    static int assetRank(String name, String primaryAbi) {
+        if (name == null || name.isEmpty()) return -1;
+        if (primaryAbi != null && !primaryAbi.isEmpty()) {
+            String abiGeneral = "app-" + primaryAbi + "-general.apk";
+            if (abiGeneral.equals(name)) return 0;
+        }
+        for (int i = 0; i < ASSETS.length; i++) {
+            if (ASSETS[i].equals(name)) return i + 1;
+        }
         return -1;
     }
 

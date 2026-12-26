@@ -40,14 +40,33 @@ public class M3UpdateTest {
 
     @Test
     public void acceptsReleaseAssetsInDeterministicPriorityAndRejectsDebug() {
+        assertTrue(M3Update.matchesAsset("app-universal-general.apk"));
         assertTrue(M3Update.matchesAsset("app-general.apk"));
         assertTrue(M3Update.matchesAsset("m3-home.apk"));
+        assertTrue(M3Update.matchesAsset("app-universal-release.apk"));
         assertTrue(M3Update.matchesAsset("app-release.apk"));
-        assertTrue(M3Update.assetRank("app-general.apk") < M3Update.assetRank("m3-home.apk"));
-        assertTrue(M3Update.assetRank("m3-home.apk") < M3Update.assetRank("app-release.apk"));
-        assertFalse(M3Update.matchesAsset("app-debug.apk"));
-        assertEquals(-1, M3Update.assetRank("app-debug.apk"));
+        assertTrue(M3Update.assetRank("app-universal-general.apk", "") < M3Update.assetRank("app-general.apk", ""));
+        assertTrue(M3Update.assetRank("app-general.apk", "") < M3Update.assetRank("m3-home.apk", ""));
+        assertTrue(M3Update.assetRank("m3-home.apk", "") < M3Update.assetRank("app-release.apk", ""));
+        assertFalse(M3Update.matchesAsset("app-universal-debug.apk"));
+        assertEquals(-1, M3Update.assetRank("app-arm64-v8a-debug.apk", "arm64-v8a"));
         assertFalse(M3Update.matchesAsset(""));
         assertFalse(M3Update.matchesAsset(null));
+    }
+
+    @Test
+    public void prefersMatchingPrimaryAbiAndFallsBackToUniversal() {
+        assertEquals(0, M3Update.assetRank("app-arm64-v8a-general.apk", "arm64-v8a"));
+        assertTrue(M3Update.assetRank("app-arm64-v8a-general.apk", "arm64-v8a")
+                < M3Update.assetRank("app-universal-general.apk", "arm64-v8a"));
+        assertEquals(0, M3Update.assetRank("app-armeabi-v7a-general.apk", "armeabi-v7a"));
+        assertEquals(0, M3Update.assetRank("app-x86_64-general.apk", "x86_64"));
+        // Rejects wrong-ABI split so an arm64-v8a TV never grabs x86_64 or armeabi-v7a when matching universal
+        assertEquals(-1, M3Update.assetRank("app-x86_64-general.apk", "arm64-v8a"));
+        assertEquals(-1, M3Update.assetRank("app-armeabi-v7a-general.apk", "arm64-v8a"));
+        assertEquals(-1, M3Update.assetRank("app-arm64-v8a-general.apk", "armeabi-v7a"));
+        // Falls back cleanly to universal when primary ABI is absent/unknown
+        assertEquals(1, M3Update.assetRank("app-universal-general.apk", "mips64"));
+        assertEquals(2, M3Update.assetRank("app-general.apk", "mips64"));
     }
 }

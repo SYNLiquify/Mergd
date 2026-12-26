@@ -63,9 +63,30 @@ android {
         }
     }
 
+    // Per-ABI splits + universal APK (project is pure Java with no .so libs, so splits share identical DEX/resources
+    // and differ only by filename, ABI metadata, and distinct increasing versionCode offsets).
+    splits {
+        abi {
+            enable true
+            reset()
+            include 'armeabi-v7a', 'arm64-v8a', 'x86_64'
+            universalApk true
+        }
+    }
+
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_17
         targetCompatibility JavaVersion.VERSION_17
+    }
+}
+
+def abiCodes = ['armeabi-v7a': 1, 'arm64-v8a': 2, 'x86_64': 3]
+def universalAbiCode = 4
+android.applicationVariants.configureEach { variant ->
+    variant.outputs.each { output ->
+        def abi = output.getFilter(com.android.build.OutputFile.ABI)
+        def offset = abi != null ? abiCodes.get(abi) : universalAbiCode
+        output.versionCodeOverride = variant.versionCode * 10 + offset
     }
 }
 
