@@ -147,13 +147,43 @@ public final class M3Lang {
         activeMap = builtIn(resolvedTag) ? null : load(c, resolvedTag);
     }
 
-    /** Translates an English UI label using the active downloaded language pack, falling back to English. */
+    /** Translates an English UI label using the active downloaded language pack, with smart handling for dynamic wrappers. */
     public static String t(String english) {
         if (english == null || english.isEmpty()) return english;
         Map<String, String> m = activeMap;
         if (m == null) return english;
         String hit = m.get(english);
-        return hit != null && !hit.isEmpty() ? hit : english;
+        if (hit != null && !hit.isEmpty()) return hit;
+        // Choice value wrapper: "‹ Option ›"
+        if (english.startsWith("\u2039 ") && english.endsWith(" \u203a") && english.length() > 4) {
+            String inner = english.substring(2, english.length() - 2);
+            String tr = m.get(inner);
+            if (tr != null && !tr.isEmpty()) return "\u2039 " + tr + " \u203a";
+        }
+        // Trailing arrow: "Open ›", "Active ›"
+        if (english.endsWith(" \u203a") && english.length() > 2) {
+            String inner = english.substring(0, english.length() - 2);
+            String tr = m.get(inner);
+            if (tr != null && !tr.isEmpty()) return tr + " \u203a";
+        }
+        // Section header with count: "Installed (2)", "Hidden & available panels (3)"
+        int lp = english.lastIndexOf(" (");
+        if (lp > 0 && english.endsWith(")")) {
+            String base = english.substring(0, lp);
+            String tr = m.get(base);
+            if (tr != null && !tr.isEmpty()) return tr + english.substring(lp);
+        }
+        // Action prefix: "Hide X", "Replace X", "Remove X"
+        for (String pref : new String[]{"Hide ", "Replace ", "Remove "}) {
+            if (english.startsWith(pref)) {
+                String verb = pref.trim();
+                String trV = m.get(verb);
+                String rest = english.substring(pref.length());
+                String trR = m.get(rest);
+                if (trV != null && !trV.isEmpty()) return trV + " " + (trR != null ? trR : rest);
+            }
+        }
+        return english;
     }
 
     public static boolean delete(Context c, String tag) {

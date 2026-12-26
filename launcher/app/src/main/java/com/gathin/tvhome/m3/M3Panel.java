@@ -366,17 +366,17 @@ public final class M3Panel extends Activity {
         CaptioningManager cc = getSystemService(CaptioningManager.class);
         switch (id) {
             case PanelButtons.NETWORK: tile(icon, name, this::network, () -> false, () -> open(page)); break;
-            case PanelButtons.BLUETOOTH: tile(icon, name, () -> "Remotes and more", () -> false, () -> openBluetooth(page)); break;
-            case PanelButtons.PICTURE: tile(icon, name, () -> "Modes and brightness", () -> false, () -> open(page)); break;
-            case PanelButtons.SOUND: tile(icon, name, () -> "Modes and speakers", () -> false, () -> open(page)); break;
-            case PanelButtons.CAPTIONS: tile(icon, name, () -> cc.isEnabled() ? "On" : "Off", cc::isEnabled, this::captions); break;
-            case PanelButtons.TIMER: tile(icon, name, SleepTimer::status, SleepTimer::on, () -> SleepTimer.step(this)); break;
-            case PanelButtons.SCREENSAVER: tile(icon, name, () -> "Start now", () -> false, () -> leaveThen("screensaver")); break;
-            case PanelButtons.MANAGE_APPS: tile(icon, name, () -> "Manage apps", () -> false, () -> open(new Intent(Settings.ACTION_MANAGE_APPLICATIONS_SETTINGS))); break;
-            case PanelButtons.STORAGE: tile(icon, name, () -> "Free space", () -> false, () -> open(new Intent(Settings.ACTION_INTERNAL_STORAGE_SETTINGS))); break;
-            case PanelButtons.INPUTS: tile(icon, name, () -> "HDMI & sources", () -> false, () -> open(new Intent(this, M3Home.class).setAction(M3Home.ACTION_INPUTS))); break;
-            case PanelButtons.ACCESSIBILITY: tile(icon, name, () -> "Services", () -> false, () -> open(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))); break;
-            default: tile(icon, name, () -> "Standby", () -> false, () -> leaveThen("sleep"));
+            case PanelButtons.BLUETOOTH: tile(icon, name, () -> M3Lang.t("Remotes and more"), () -> false, () -> openBluetooth(page)); break;
+            case PanelButtons.PICTURE: tile(icon, name, () -> M3Lang.t("Modes and brightness"), () -> false, () -> open(page)); break;
+            case PanelButtons.SOUND: tile(icon, name, () -> M3Lang.t("Modes and speakers"), () -> false, () -> open(page)); break;
+            case PanelButtons.CAPTIONS: tile(icon, name, () -> M3Lang.t(cc.isEnabled() ? "On" : "Off"), cc::isEnabled, this::captions); break;
+            case PanelButtons.TIMER: tile(icon, name, () -> M3Lang.t(SleepTimer.status()), SleepTimer::on, () -> SleepTimer.step(this)); break;
+            case PanelButtons.SCREENSAVER: tile(icon, name, () -> M3Lang.t("Start now"), () -> false, () -> leaveThen("screensaver")); break;
+            case PanelButtons.MANAGE_APPS: tile(icon, name, () -> M3Lang.t("Manage apps"), () -> false, () -> open(new Intent(Settings.ACTION_MANAGE_APPLICATIONS_SETTINGS))); break;
+            case PanelButtons.STORAGE: tile(icon, name, () -> M3Lang.t("Free space"), () -> false, () -> open(new Intent(Settings.ACTION_INTERNAL_STORAGE_SETTINGS))); break;
+            case PanelButtons.INPUTS: tile(icon, name, () -> M3Lang.t("HDMI & sources"), () -> false, () -> open(new Intent(this, M3Home.class).setAction(M3Home.ACTION_INPUTS))); break;
+            case PanelButtons.ACCESSIBILITY: tile(icon, name, () -> M3Lang.t("Services"), () -> false, () -> open(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))); break;
+            default: tile(icon, name, () -> M3Lang.t("Standby"), () -> false, () -> leaveThen("sleep"));
         }
     }
 
@@ -397,12 +397,12 @@ public final class M3Panel extends Activity {
         row.setClipChildren(false);
         LinearLayout.LayoutParams a = new LinearLayout.LayoutParams(0, -1, 1), b = new LinearLayout.LayoutParams(0, -1, 1);
         b.leftMargin = u(8);
-        Pill tvBtn = new Pill(this, R.drawable.m3_ic_settings, "TV settings", false,
+        Pill tvBtn = new Pill(this, R.drawable.m3_ic_settings, M3Lang.t("TV settings"), false,
                 () -> open(InputNamesBridge.systemSettings(this)));
         firstFooter = tvBtn;
         row.addView(tvBtn, a);
         boolean update = M3Update.available(this) != null;
-        row.addView(new Pill(this, R.drawable.m3_ic_tune, update ? "Update available" : "Launcher", update,
+        row.addView(new Pill(this, R.drawable.m3_ic_tune, M3Lang.t(update ? "Update available" : "Launcher"), update,
                 () -> open(new Intent(this, M3Settings.class))), b);
         LinearLayout.LayoutParams flp = new LinearLayout.LayoutParams(-1, u(34));
         flp.topMargin = u(8);
@@ -459,10 +459,10 @@ public final class M3Panel extends Activity {
     private String network() {
         ConnectivityManager cm = getSystemService(ConnectivityManager.class);
         NetworkCapabilities c = cm.getNetworkCapabilities(cm.getActiveNetwork());
-        if (c == null) return "Not connected";
-        String how = c.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET) ? "Ethernet"
-                : c.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) ? "Wi-Fi" : "Connected";
-        return c.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) ? how : how + ", no internet";
+        if (c == null) return M3Lang.t("Not connected");
+        String how = c.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET) ? M3Lang.t("Ethernet")
+                : c.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) ? M3Lang.t("Wi-Fi") : M3Lang.t("Connected");
+        return c.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) ? how : how + ", " + M3Lang.t("no internet");
     }
 
     /** Android's own captions switch, which apps read. Changing it needs a permission the installer grants over adb. */
@@ -903,9 +903,9 @@ public final class M3Panel extends Activity {
                 postInvalidateOnAnimation();
             } else shown = level;
             float frac = outside ? 0.5f : Math.max(0f, Math.min(1f, shown / 100f));
-            String val = muted ? "Muted" : outside ? "TV Audio" : level + "%";
+            String val = muted ? M3Lang.t("Muted") : outside ? M3Lang.t("TV Audio") : level + "%";
             boolean live = adjusting || (wide && isFocused());
-            drawSliderTile(c, getWidth(), getHeight(), r, clip, p, muted ? mute : loud, "Volume",
+            drawSliderTile(c, getWidth(), getHeight(), r, clip, p, muted ? mute : loud, M3Lang.t("Volume"),
                     live ? "\u2039 " + val + " \u203a" : val,
                     frac, !muted, live);
         }
@@ -1005,9 +1005,9 @@ public final class M3Panel extends Activity {
             } else shown = level;
             float frac = Math.max(0f, Math.min(1f, shown / (float) ScreenDim.MAX));
             boolean active = available && level > 0;
-            String val = !available ? "Helper off" : level == 0 ? "Off" : level + "%";
+            String val = !available ? M3Lang.t("Helper off") : level == 0 ? M3Lang.t("Off") : level + "%";
             boolean live = adjusting || (wide && isFocused());
-            drawSliderTile(c, getWidth(), getHeight(), r, clip, p, icon, "Dimmer",
+            drawSliderTile(c, getWidth(), getHeight(), r, clip, p, icon, M3Lang.t("Dimmer"),
                     live ? "\u2039 " + val + " \u203a" : val,
                     frac, active, live);
         }

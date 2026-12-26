@@ -155,7 +155,7 @@ public class M3Settings extends Activity {
         left.addView(chip, new LinearLayout.LayoutParams(-2, -2));
 
         title = text(26, M3Style.flex(900, 120), M3Style.onSurface);
-        title.setText("Settings");
+        title.setText(M3Lang.t("Settings"));
         title.setLetterSpacing(-.02f);
         LinearLayout.LayoutParams tp = new LinearLayout.LayoutParams(-1, -2);
         tp.topMargin = u(8);
@@ -180,7 +180,7 @@ public class M3Settings extends Activity {
         sic.setImageResource(R.drawable.m3_ic_search);
         searchPill.addView(sic, new LinearLayout.LayoutParams(u(15), u(15)));
         TextView slbl = text(11.5f, M3Style.flex(600, 100), M3Style.onSurfaceVar);
-        slbl.setText("Search settings");
+        slbl.setText(M3Lang.t("Search settings"));
         LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(0, -2, 1);
         slp.leftMargin = u(10);
         searchPill.addView(slbl, slp);
@@ -346,8 +346,8 @@ public class M3Settings extends Activity {
 
     private void clear(int p, String t, String h) {
         page = p;
-        help.setText(h);
-        help.setTag(h);
+        help.setText(M3Lang.t(h));
+        help.setTag(M3Lang.t(h));
         status.setText(null);
         rows.clear();
         paneTitle = text(22, M3Style.flex(860, 115), M3Style.onSurface);
@@ -1253,7 +1253,7 @@ public class M3Settings extends Activity {
 
     private TextView qsActionChip(String label, Runnable action) {
         TextView tv = text(10, M3Style.flex(700, 102), M3Style.onSecondaryContainer);
-        tv.setText(label);
+        tv.setText(M3Lang.t(label));
         tv.setPadding(u(12), u(7), u(12), u(7));
         tv.setFocusable(true);
         Runnable paint = () -> {
@@ -1400,7 +1400,7 @@ public class M3Settings extends Activity {
 
     private TextView miniPill(String label) {
         TextView tv = text(7.5f, M3Style.flex(650, 100), M3Style.onSecondaryContainer);
-        tv.setText(label);
+        tv.setText(M3Lang.t(label));
         tv.setGravity(Gravity.CENTER);
         tv.setBackground(M3Style.round(M3Style.secondaryContainer, 10));
         return tv;

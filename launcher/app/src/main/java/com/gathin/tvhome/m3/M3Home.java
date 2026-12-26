@@ -747,7 +747,7 @@ public class M3Home extends Activity {
         playBtn = new PillButton(this, R.drawable.m3_ic_play, true);
         heroButtons.addView(playBtn, new LinearLayout.LayoutParams(-2, -1));
         holdHint = text(10, M3Style.flex(520, 100));
-        holdHint.setText("Hold OK for more");
+        holdHint.setText(M3Lang.t("Hold OK for more"));
         LinearLayout.LayoutParams hhp = new LinearLayout.LayoutParams(-2, -2);
         hhp.leftMargin = u(16);
         heroButtons.addView(holdHint, hhp);
@@ -895,12 +895,12 @@ public class M3Home extends Activity {
         if (relaunchHome && rows.indexOf(card.row) == 0) {
             addMenuRow(list, R.drawable.m3_ic_apps, "Replace app", null, () -> showReplaceDockAppMenu(card));
         }
-        addMenuRow(list, R.drawable.m3_ic_move, "Move", null, () -> startMove(card));
-        if (M3Data.homeApps(this).contains(pkg)) addMenuRow(list, R.drawable.m3_ic_remove, "Remove from For you", null, () -> removeFromForYou(card));
-        else addMenuRow(list, R.drawable.m3_ic_add, "Add to For you", null, () -> addToForYou(it));
-        if (onForYou()) addMenuRow(list, R.drawable.m3_ic_apps, "Choose apps", null, this::chooseApps);
+        addMenuRow(list, R.drawable.m3_ic_move, M3Lang.t("Move"), null, () -> startMove(card));
+        if (M3Data.homeApps(this).contains(pkg)) addMenuRow(list, R.drawable.m3_ic_remove, M3Lang.t("Remove from For you"), null, () -> removeFromForYou(card));
+        else addMenuRow(list, R.drawable.m3_ic_add, M3Lang.t("Add to For you"), null, () -> addToForYou(it));
+        if (onForYou()) addMenuRow(list, R.drawable.m3_ic_apps, M3Lang.t("Choose apps"), null, this::chooseApps);
         boolean fixed = builtIn;
-        addMenuRow(list, R.drawable.m3_ic_delete, "Uninstall", fixed ? "Built in" : null, () -> {
+        addMenuRow(list, R.drawable.m3_ic_delete, M3Lang.t("Uninstall"), fixed ? M3Lang.t("Built in") : null, () -> {
             if (fixed) {
                 Toast.makeText(this, it.title + " is built into the TV. App info can disable it.", Toast.LENGTH_LONG).show();
                 return;
@@ -908,8 +908,8 @@ public class M3Home extends Activity {
             appsDirty = true;
             launch(new Intent(Intent.ACTION_DELETE, android.net.Uri.parse("package:" + pkg)));
         });
-        addMenuRow(list, R.drawable.m3_ic_stop, "Force stop", null, () -> forceStop(it));
-        addMenuRow(list, R.drawable.m3_ic_info, "App info", null, () -> launch(new Intent(
+        addMenuRow(list, R.drawable.m3_ic_stop, M3Lang.t("Force stop"), null, () -> forceStop(it));
+        addMenuRow(list, R.drawable.m3_ic_info, M3Lang.t("App info"), null, () -> launch(new Intent(
                 Settings.ACTION_APPLICATION_DETAILS_SETTINGS, android.net.Uri.parse("package:" + pkg))));
         popMenu(list, card);
     }
@@ -2324,15 +2324,15 @@ public class M3Home extends Activity {
         holdHint.setVisibility(hasHeroMenu(it) ? View.VISIBLE : View.GONE);
         if (it == nowItem && nowPlaying != null) {
             playBtn.setIcon(nowPlaying.playing ? R.drawable.m3_ic_pause : R.drawable.m3_ic_play);
-            playBtn.setText(nowPlaying.playing ? "Pause" : "Play");
+            playBtn.setText(M3Lang.t(nowPlaying.playing ? "Pause" : "Play"));
             heroButtons.setVisibility(View.VISIBLE);
             return;
         }
         boolean play = it.play != null || it.action != null;
         playBtn.setIcon(play ? R.drawable.m3_ic_play : R.drawable.m3_ic_info);
-        playBtn.setText(!play ? "Details" : it.playLabel != null ? it.playLabel
+        playBtn.setText(M3Lang.t(!play ? "Details" : it.playLabel != null ? it.playLabel
                 : "genre".equals(it.action) || "apps".equals(it.action) ? "Browse"
-                : it.progress > 0 ? "Resume" : it.details == null ? "Open" : "Play");
+                : it.progress > 0 ? "Resume" : it.details == null ? "Open" : "Play"));
         heroButtons.setVisibility(play || it.details != null ? View.VISIBLE : View.INVISIBLE);
     }
 
@@ -2428,7 +2428,7 @@ public class M3Home extends Activity {
     private void applyHeroText(String title, String chip, String desc, String meta) {
         showLogo(null, null);
         heroTitle.setText(title);
-        heroChip.setText(chip);
+        heroChip.setText(M3Lang.t(chip));
         heroChip.setVisibility(chip == null ? View.INVISIBLE : View.VISIBLE);
         heroMeta.setText(meta);
         heroMeta.setVisibility(meta == null ? View.INVISIBLE : View.VISIBLE);
@@ -2709,7 +2709,7 @@ public class M3Home extends Activity {
             super(c);
             this.index = index;
             switchTo = () -> { if (tab != index || genre != null) selectTab(index, true); };
-            setText(TABS[index]);
+            setText(M3Lang.t(TABS[index]));
             setTextSize(TypedValue.COMPLEX_UNIT_PX, u(14));
             setGravity(Gravity.CENTER);
             setIncludeFontPadding(false);
@@ -3663,11 +3663,11 @@ public class M3Home extends Activity {
                 int padH = Math.max(8, (boxW - exactRowW) / 2);
                 h.cards.setPadding(u(padH), u(12), u(padH), u(12));
             } else {
-                h.title.setText(r.title);
+                h.title.setText(M3Lang.t(r.title));
                 h.title.setTextSize(TypedValue.COMPLEX_UNIT_PX, u(16));
                 h.title.setTypeface(M3Style.flex(760, 112));
                 ((View) h.title.getParent()).setVisibility(r.title.isEmpty() ? View.GONE : View.VISIBLE);
-                h.note.setText(r.note);
+                h.note.setText(M3Lang.t(r.note));
                 h.note.setVisibility(r.note == null ? View.GONE : View.VISIBLE);
                 h.cards.setBackground(null);
                 LinearLayout.LayoutParams clp = (LinearLayout.LayoutParams) h.cards.getLayoutParams();

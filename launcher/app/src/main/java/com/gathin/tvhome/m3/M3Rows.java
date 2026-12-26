@@ -69,7 +69,7 @@ final class M3Rows {
 
     void section(String name) {
         TextView h = M3Rows.text(a, 10, M3Style.flex(650, 100), M3Style.primary);
-        h.setText(name);
+        h.setText(M3Lang.t(name));
         h.setPadding(u(16), list.getChildCount() == 0 ? 0 : u(22), 0, u(8));
         list.addView(h);
     }
@@ -94,12 +94,12 @@ final class M3Rows {
         if (app == null) ic.setBackground(icBg);
         r.addView(ic, new LinearLayout.LayoutParams(pic ? u(29) : 0, u(29)));
         TextView n = M3Rows.text(a, 12, M3Style.flex(680, 100), M3Style.onSurface);
-        n.setText(name);
+        n.setText(M3Lang.t(name));
         LinearLayout.LayoutParams np = new LinearLayout.LayoutParams(0, -2, 1);
         np.leftMargin = pic ? u(11) : 0;
         r.addView(n, np);
         TextView v = M3Rows.text(a, 11, M3Style.flex(600, 100), M3Style.onSurfaceVar);
-        v.setText(value);
+        v.setText(M3Lang.t(value));
         if (sw == null) r.addView(v);
         else r.addView(sw, new LinearLayout.LayoutParams(u(M3Switch.W), u(M3Switch.H)));
         android.graphics.drawable.GradientDrawable bg = M3Style.round(M3Style.surfaceContainer, INNER);
@@ -153,7 +153,7 @@ final class M3Rows {
         return r;
     }
 
-    static void setValue(View row, String value) { ((TextView) row.getTag()).setText(value); }
+    static void setValue(View row, String value) { ((TextView) row.getTag()).setText(M3Lang.t(value)); }
 
     /** Rounds the rows for their places; done() does it too. */
     void round() {
