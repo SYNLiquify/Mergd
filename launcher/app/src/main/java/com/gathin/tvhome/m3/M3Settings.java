@@ -1,0 +1,1820 @@
+package com.gathin.tvhome.m3;
+
+import android.app.Activity;
+import android.content.Intent;
+import android.content.pm.PackageManager;
+import android.content.pm.ResolveInfo;
+import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
+import android.text.InputType;
+import android.util.TypedValue;
+import android.view.Gravity;
+import android.view.KeyEvent;
+import android.view.View;
+import android.view.inputmethod.EditorInfo;
+import android.view.inputmethod.InputMethodManager;
+import android.widget.EditText;
+import android.widget.FrameLayout;
+import android.widget.ImageView;
+import android.widget.LinearLayout;
+import android.widget.ScrollView;
+import android.widget.TextView;
+import android.widget.Toast;
+
+import com.gathin.tvhome.R;
+
+import java.util.ArrayList;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Set;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+
+/**
+ * Launcher settings, from the gear's menu on Home: how Home looks, which For you rows show, Live TV, the sources and
+ * setup. Every change is saved at once; Home rebuilds itself when it comes back to the front (M3Data.settingsRev).
+ * Choices change with OK or Left/Right; Back leaves a sub-page, then the settings.
+ */
+public class M3Settings extends Activity {
+
+    private static final int MAIN = 0, LIVE_APPS = 1, XPERIENCE = 2, TOP_LEFT = 3, ASSISTANT = 4, UPDATE = 5,
+            HOME_APPS = 6, WEATHER = 7, PANEL_APPS = 9, SEARCH_PAGE = 10;
+    private static final int CAT_HOME = 0, CAT_LOOK = 1, CAT_WEATHER = 2, CAT_SCREENSAVER = 3,
+            CAT_QUICK = 4, CAT_SOURCES = 5, CAT_STORAGE = 6, CAT_SYSTEM = 7;
+    private static final String[] CAT_NAMES = {"Home", "Look", "Clock & Weather", "Screensaver", "Quick settings", "Sources & Live TV", "Storage", "System"};
+    private static final int[] CAT_ICONS = {
+            R.drawable.m3_ic_apps, R.drawable.m3_ic_tune, R.drawable.m3_wx_partly,
+            R.drawable.m3_ic_picture, R.drawable.m3_ic_quick, R.drawable.m3_ic_live, R.drawable.m3_ic_delete, R.drawable.m3_ic_settings};
+    /** Opens at the top left button's choices (holding OK on it). */
+    static final String EXTRA_TOP_LEFT = "top_left";
+    /** Opens at the apps in For you's row; Back then returns to Home. */
+    static final String EXTRA_HOME_APPS = "home_apps";
+
+    private final Handler main = new Handler(Looper.getMainLooper());
+    private final ExecutorService io = Executors.newSingleThreadExecutor();
+    private TextView title, help, status, paneTitle;
+    private FrameLayout previewSlot;
+    private LinearLayout list, sidebar;
+    private final List<LinearLayout> navPills = new ArrayList<>();
+    private ScrollView scroll;
+    private int page = MAIN;
+    private int activeCat = CAT_HOME;
+    /** The main page's focused row, to return to from a sub-page. */
+    private int mainFocus;
+    private boolean busy;
+    /** Hears from Android's installer about an update. */
+    private android.content.BroadcastReceiver installing;
+    private M3Rows rows;
+
+    @Override
+    protected void onCreate(Bundle b) {
+        super.onCreate(b);
+        M3Style.init(this);
+        build();
+        if (b == null && getIntent().getBooleanExtra(EXTRA_TOP_LEFT, false)) showTopLeft();
+        else if (b == null && getIntent().getBooleanExtra(EXTRA_HOME_APPS, false)) showHomeApps();
+        else {
+            selectCategory(CAT_HOME, false);
+            if (!navPills.isEmpty()) navPills.get(0).requestFocus();
+        }
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        if (page == MAIN && list != null) selectCategory(activeCat, false);
+    }
+
+    @Override
+    protected void onDestroy() {
+        super.onDestroy();
+        io.shutdownNow();
+        stopListening();
+    }
+
+    @Override
+    public void onBackPressed() {
+        if (busy) return;
+        if (page == HOME_APPS && getIntent().getBooleanExtra(EXTRA_HOME_APPS, false)) { finish(); return; }
+        if (page == TOP_LEFT && getIntent().getBooleanExtra(EXTRA_TOP_LEFT, false)) { finish(); return; }
+        if (page != MAIN) {
+            selectCategory(activeCat, true);
+            return;
+        }
+        // If focus is inside the right pane, Back returns focus to the active sidebar pill; from sidebar, exit Settings.
+        View f = getCurrentFocus();
+        if (f != null && !navPills.contains(f) && activeCat >= 0 && activeCat < navPills.size()) {
+            navPills.get(activeCat).requestFocus();
+            return;
+        }
+        super.onBackPressed();
+    }
+
+    // ------------------------------------------------------------------ layout (RELaunch two-pane sidebar in M3 Expressive)
+
+    private int u(float v) { return M3Style.u(v); }
+
+    private TextView text(float size, android.graphics.Typeface tf, int color) {
+        TextView t = new TextView(this);
+        t.setTextSize(TypedValue.COMPLEX_UNIT_PX, u(size));
+        t.setTypeface(tf);
+        t.setTextColor(color);
+        t.setIncludeFontPadding(false);
+        return t;
+    }
+
+    private void build() {
+        FrameLayout root = new FrameLayout(this);
+        root.setBackgroundColor(M3Style.surface);
+        root.setClipChildren(false);
+        setContentView(root);
+
+        // Left sidebar: Settings title + persistent category pills + contextual help
+        LinearLayout left = new LinearLayout(this);
+        left.setOrientation(LinearLayout.VERTICAL);
+        left.setClipChildren(false);
+        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(u(252), -1, Gravity.TOP | Gravity.START);
+        lp.leftMargin = u(44);
+        lp.topMargin = u(34);
+        lp.bottomMargin = u(24);
+        root.addView(left, lp);
+
+        TextView chip = text(8.5f, M3Style.flex(650, 100), M3Style.onSurface);
+        chip.setText("M3 HOME");
+        chip.setLetterSpacing(.04f);
+        chip.setPadding(u(8), u(3), u(8), u(3));
+        chip.setBackground(M3Style.round(M3Style.tertiaryContainer, 6));
+        left.addView(chip, new LinearLayout.LayoutParams(-2, -2));
+
+        title = text(26, M3Style.flex(900, 120), M3Style.onSurface);
+        title.setText("Settings");
+        title.setLetterSpacing(-.02f);
+        LinearLayout.LayoutParams tp = new LinearLayout.LayoutParams(-1, -2);
+        tp.topMargin = u(8);
+        left.addView(title, tp);
+
+        sidebar = new LinearLayout(this);
+        sidebar.setOrientation(LinearLayout.VERTICAL);
+        sidebar.setClipChildren(false);
+        sidebar.setClipToPadding(false);
+        LinearLayout.LayoutParams sbp = new LinearLayout.LayoutParams(-1, -2);
+        sbp.topMargin = u(12);
+        left.addView(sidebar, sbp);
+
+        // Search pill at top of sidebar (RELaunch-style)
+        LinearLayout searchPill = new LinearLayout(this);
+        searchPill.setId(View.generateViewId());
+        searchPill.setOrientation(LinearLayout.HORIZONTAL);
+        searchPill.setGravity(Gravity.CENTER_VERTICAL);
+        searchPill.setPadding(u(14), u(8), u(14), u(8));
+        searchPill.setFocusable(true);
+        ImageView sic = new ImageView(this);
+        sic.setImageResource(R.drawable.m3_ic_search);
+        searchPill.addView(sic, new LinearLayout.LayoutParams(u(15), u(15)));
+        TextView slbl = text(11.5f, M3Style.flex(600, 100), M3Style.onSurfaceVar);
+        slbl.setText("Search settings");
+        LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(0, -2, 1);
+        slp.leftMargin = u(10);
+        searchPill.addView(slbl, slp);
+        Runnable paintSearch = () -> {
+            boolean f = searchPill.isFocused();
+            boolean on = page == SEARCH_PAGE;
+            int bg = f ? M3Style.primary : on ? M3Style.secondaryContainer : M3Style.surfaceHigh;
+            int fg = f ? M3Style.onPrimary : on ? M3Style.onSecondaryContainer : M3Style.onSurfaceVar;
+            android.graphics.drawable.GradientDrawable gd = M3Style.round(bg, 99);
+            if (!f) gd.setStroke(u(1), M3Style.withAlpha(M3Style.outline, .45f));
+            searchPill.setBackground(gd);
+            sic.setImageTintList(android.content.res.ColorStateList.valueOf(fg));
+            slbl.setTextColor(fg);
+        };
+        paintSearch.run();
+        searchPill.setOnFocusChangeListener((v, has) -> {
+            M3Style.springScale(v, has ? 1.04f : 1f);
+            paintSearch.run();
+        });
+        searchPill.setOnClickListener(v -> showSearch());
+        searchPill.setOnKeyListener((v, code, e) -> {
+            if (e.getAction() == KeyEvent.ACTION_DOWN) {
+                if (code == KeyEvent.KEYCODE_DPAD_UP) return true;
+                if (code == KeyEvent.KEYCODE_DPAD_RIGHT) { showSearch(); return true; }
+            }
+            return false;
+        });
+        LinearLayout.LayoutParams spLp = new LinearLayout.LayoutParams(-1, -2);
+        spLp.bottomMargin = u(8);
+        sidebar.addView(searchPill, spLp);
+
+        navPills.clear();
+        for (int i = 0; i < CAT_NAMES.length; i++) {
+            final int idx = i;
+            LinearLayout pill = new LinearLayout(this);
+            pill.setId(View.generateViewId());
+            pill.setOrientation(LinearLayout.HORIZONTAL);
+            pill.setGravity(Gravity.CENTER_VERTICAL);
+            pill.setPadding(u(14), u(8), u(14), u(8));
+            pill.setFocusable(true);
+            ImageView ic = new ImageView(this);
+            ic.setImageResource(CAT_ICONS[i]);
+            pill.addView(ic, new LinearLayout.LayoutParams(u(15), u(15)));
+            TextView lbl = text(11.5f, M3Style.flex(700, 102), M3Style.onSurface);
+            lbl.setText(CAT_NAMES[i]);
+            lbl.setMaxLines(1);
+            LinearLayout.LayoutParams lblp = new LinearLayout.LayoutParams(0, -2, 1);
+            lblp.leftMargin = u(10);
+            pill.addView(lbl, lblp);
+            pill.setOnFocusChangeListener((v, has) -> {
+                M3Style.springScale(v, has ? 1.04f : 1f);
+                if (has && (page != MAIN || activeCat != idx)) {
+                    selectCategory(idx, false);
+                }
+                paintNavPills();
+                paintSearch.run();
+            });
+            pill.setOnClickListener(v -> selectCategory(idx, true));
+            pill.setOnKeyListener((v, code, e) -> {
+                if (e.getAction() == KeyEvent.ACTION_DOWN) {
+                    if (code == KeyEvent.KEYCODE_DPAD_RIGHT) {
+                        focusRightPane();
+                        return true;
+                    }
+                    if (code == KeyEvent.KEYCODE_DPAD_DOWN && idx == CAT_NAMES.length - 1) return true;
+                }
+                return false;
+            });
+            LinearLayout.LayoutParams pp = new LinearLayout.LayoutParams(-1, -2);
+            if (i > 0) pp.topMargin = u(4);
+            sidebar.addView(pill, pp);
+            navPills.add(pill);
+        }
+
+        help = text(10.5f, M3Style.flex(420, 100), M3Style.onSurfaceVar);
+        help.setLineSpacing(u(2.5f), 1);
+        LinearLayout.LayoutParams hp = new LinearLayout.LayoutParams(-1, -2);
+        hp.topMargin = u(14);
+        left.addView(help, hp);
+
+        status = text(10.5f, M3Style.flex(600, 100), M3Style.primary);
+        LinearLayout.LayoutParams sp = new LinearLayout.LayoutParams(-1, -2);
+        sp.topMargin = u(6);
+        left.addView(status, sp);
+
+        // Right pane: scrollable category title + optional live preview + rows (extra horizontal room so scaled focus outlines never clip)
+        rows = new M3Rows(this);
+        scroll = rows.scroll;
+        list = rows.list;
+        scroll.setClipChildren(false);
+        scroll.setClipToPadding(false);
+        list.setClipChildren(false);
+        list.setClipToPadding(false);
+        list.setPadding(u(10), list.getPaddingTop(), u(10), list.getPaddingBottom());
+        FrameLayout.LayoutParams rp = new FrameLayout.LayoutParams(u(588), -1, Gravity.END);
+        rp.rightMargin = u(34);
+        root.addView(scroll, rp);
+
+        paintNavPills();
+    }
+
+    private void paintNavPills() {
+        for (int i = 0; i < navPills.size(); i++) {
+            LinearLayout pill = navPills.get(i);
+            boolean focused = pill.isFocused();
+            boolean selected = i == activeCat;
+            int bg = focused ? M3Style.primary : selected ? M3Style.secondaryContainer : M3Style.surfaceHigh;
+            int fg = focused ? M3Style.onPrimary : selected ? M3Style.onSecondaryContainer : M3Style.onSurface;
+            android.graphics.drawable.GradientDrawable gd = M3Style.round(bg, 99);
+            if (selected && !focused) gd.setStroke(u(1.2f), M3Style.withAlpha(M3Style.primary, .6f));
+            pill.setBackground(gd);
+            ImageView ic = (ImageView) pill.getChildAt(0);
+            TextView lbl = (TextView) pill.getChildAt(1);
+            ic.setImageTintList(android.content.res.ColorStateList.valueOf(fg));
+            lbl.setTextColor(fg);
+        }
+    }
+
+    private void focusRightPane() {
+        View first = firstFocusable(list);
+        if (first != null) first.requestFocus();
+    }
+
+    private View firstFocusable(View root) {
+        if (root.getVisibility() != View.VISIBLE) return null;
+        if (root.isFocusable()) return root;
+        if (root instanceof android.view.ViewGroup) {
+            android.view.ViewGroup vg = (android.view.ViewGroup) root;
+            for (int i = 0; i < vg.getChildCount(); i++) {
+                View hit = firstFocusable(vg.getChildAt(i));
+                if (hit != null) return hit;
+            }
+        }
+        return null;
+    }
+
+    /** Traps UP at the top row, DOWN at the bottom row, and routes LEFT cleanly to the active sidebar pill. */
+    private void lockRightPaneFocus() {
+        List<View> all = new ArrayList<>();
+        collectFocusables(list, all);
+        if (all.isEmpty()) return;
+        for (View v : all) if (v.getId() == View.NO_ID) v.setId(View.generateViewId());
+        View first = all.get(0);
+        View last = all.get(all.size() - 1);
+        first.setNextFocusUpId(first.getId());
+        last.setNextFocusDownId(last.getId());
+        int activeNavId = activeCat >= 0 && activeCat < navPills.size() ? navPills.get(activeCat).getId() : View.NO_ID;
+        if (activeNavId != View.NO_ID) {
+            for (View v : all) {
+                if (v.getNextFocusLeftId() == View.NO_ID) v.setNextFocusLeftId(activeNavId);
+            }
+        }
+    }
+
+    private void collectFocusables(View root, List<View> out) {
+        if (root.getVisibility() != View.VISIBLE) return;
+        if (root.isFocusable()) { out.add(root); return; }
+        if (root instanceof android.view.ViewGroup) {
+            android.view.ViewGroup vg = (android.view.ViewGroup) root;
+            for (int i = 0; i < vg.getChildCount(); i++) collectFocusables(vg.getChildAt(i), out);
+        }
+    }
+
+    private void clear(int p, String t, String h) {
+        page = p;
+        help.setText(h);
+        help.setTag(h);
+        status.setText(null);
+        rows.clear();
+        paneTitle = text(22, M3Style.flex(860, 115), M3Style.onSurface);
+        paneTitle.setText(t.replace("\n", " "));
+        paneTitle.setLetterSpacing(-.02f);
+        LinearLayout.LayoutParams ptp = new LinearLayout.LayoutParams(-1, -2);
+        ptp.bottomMargin = u(6);
+        list.addView(paneTitle, ptp);
+        previewSlot = new FrameLayout(this);
+        previewSlot.setVisibility(View.GONE);
+        previewSlot.setClipChildren(false);
+        previewSlot.setClipToPadding(false);
+        LinearLayout.LayoutParams pvp = new LinearLayout.LayoutParams(-1, -2);
+        pvp.topMargin = u(6);
+        pvp.bottomMargin = u(10);
+        list.addView(previewSlot, pvp);
+        paintNavPills();
+    }
+
+    private void section(String name) { rows.section(name); }
+
+    /**
+     * One settings row: icon, name, the current value on the right. OK runs onOk; Left/Right run onSide (for choices).
+     * The page's help text shows the row's own help while it has focus. Rows under one heading form a Material 3
+     * Expressive group: one card cut into segments, where the focused segment becomes a pill.
+     */
+    private LinearLayout row(int icon, String name, String value, String rowHelp, Runnable onOk, java.util.function.IntConsumer onSide) {
+        return row(icon, name, value, null, rowHelp, onOk, onSide);
+    }
+
+    private LinearLayout row(int icon, String name, String value, M3Switch sw, String rowHelp, Runnable onOk, java.util.function.IntConsumer onSide) {
+        return rows.row(icon, null, name, value, sw, () -> help.setText(rowHelp != null ? rowHelp : (String) help.getTag()),
+                () -> { if (!busy && onOk != null) onOk.run(); }, onSide);
+    }
+
+    /** A row that cycles through choices with OK, Left and Right. */
+    private void choice(int icon, String name, String rowHelp, String[] labels, int current, java.util.function.IntConsumer save) {
+        int[] at = {Math.max(0, current)};
+        View[] r = new View[1];
+        java.util.function.IntConsumer step = d -> {
+            at[0] = (at[0] + d + labels.length) % labels.length;
+            M3Rows.setValue(r[0], "\u2039  " + labels[at[0]] + "  \u203a");
+            save.accept(at[0]);
+        };
+        r[0] = row(icon, name, "\u2039  " + labels[at[0]] + "  \u203a", rowHelp, () -> step.accept(1), step);
+    }
+
+    private void toggle(int icon, String name, String rowHelp, String key, boolean def) {
+        boolean[] on = {M3Data.opt(this, key, def)};
+        M3Switch sw = new M3Switch(this, on[0]);
+        row(icon, name, null, sw, rowHelp, () -> {
+            on[0] = !on[0];
+            M3Data.setOpt(this, key, on[0]);
+            sw.set(on[0]);
+        }, null);
+    }
+
+    private int focusedIndex() {
+        View f = getCurrentFocus();
+        return f == null ? 0 : Math.max(0, list.indexOfChild(f));
+    }
+
+    private void focusRow(int index) { rows.done(index); }
+
+    // ------------------------------------------------------------------ category switcher
+
+    private void selectCategory(int cat, boolean focusRight) {
+        activeCat = cat;
+        scroll.scrollTo(0, 0);
+        switch (cat) {
+            case CAT_HOME: showCatHome(focusRight); break;
+            case CAT_LOOK: showCatLook(focusRight); break;
+            case CAT_WEATHER: showCatWeatherHero(focusRight); break;
+            case CAT_SCREENSAVER: showCatScreensaver(focusRight); break;
+            case CAT_QUICK: showPanel(null, focusRight); break;
+            case CAT_SOURCES: showCatSources(focusRight); break;
+            case CAT_STORAGE: showCatStorage(focusRight); break;
+            default: showCatSystem(focusRight); break;
+        }
+        paintNavPills();
+    }
+
+    private void showMain(int focus) {
+        selectCategory(activeCat, false);
+        if (activeCat >= 0 && activeCat < navPills.size()) navPills.get(activeCat).requestFocus();
+    }
+
+    private void showCatHome(boolean focusRight) {
+        clear(MAIN, "Home", "Your apps row, Continue watching, rotating suggestions, and For you rows.");
+        section("Hero & Suggestions");
+        toggle(R.drawable.m3_ic_movie, "Rotating suggestions", "Popular movies and shows from Cinemeta rotate at the top of For you.",
+                "hero_suggestions", true);
+        int adv = M3Data.optInt(this, "hero_advance", 10);
+        choice(R.drawable.m3_ic_next, "Turn pages automatically", "How often the hero advances to the next suggestion.",
+                new String[]{"Every 10 s", "Every 20 s", "Off"},
+                adv == 10 ? 0 : adv == 20 ? 1 : 2, i -> M3Data.setOpt(this, "hero_advance", i == 0 ? 10 : i == 1 ? 20 : 0));
+        toggle(R.drawable.m3_ic_play, "Now Playing", "Music, podcasts and live channels show at the top of For you.",
+                "now_playing", true);
+
+        section("Apps & Continue watching");
+        int home = M3Data.homeApps(this).size();
+        row(R.drawable.m3_ic_apps, "Your apps", home == 1 ? "1 app" : home + " apps", "Pick the apps in the first row of For you.",
+                this::showHomeApps, null);
+        toggle(R.drawable.m3_ic_play, "Continue watching row", "Compact 16:9 row directly underneath Your apps.",
+                "row_continue", true);
+        toggle(R.drawable.m3_ic_tune, "Adaptive tile colors", "Hovering a Continue watching card shifts the ring, wave and palette to its thumbnail color.",
+                "cw_adaptive", true);
+        row(R.drawable.m3_ic_move, "Reset app order", null, "Restores default app ordering on Home and Apps.", () -> {
+            M3Data.resetAppOrder(this);
+            status.setText("App order reset.");
+        }, null);
+
+        section("For you rows");
+        for (String[] r : M3Data.FOR_YOU_ROWS)
+            toggle(0, r[1], r[0].equals("row_youtube") ? "Videos from your YouTube subscriptions."
+                    : "Movies and shows from your Xperience add-on.", r[0], true);
+
+        section("Movies & Shows");
+        choice(R.drawable.m3_ic_movie, "Row order", "M3 Home's picks first, or your add-on's own order.",
+                new String[]{"M3 Home's picks first", "Add-on's order"},
+                M3Data.opt(this, "addon_order", false) ? 1 : 0, i -> M3Data.setOpt(this, "addon_order", i == 1));
+        rows.round();
+        lockRightPaneFocus();
+        if (focusRight) focusRightPane();
+    }
+
+    private void showCatLook(boolean focusRight) {
+        clear(MAIN, "Look", "Live preview of Home's layout, font, accent colours, and app icon style.");
+        renderHomePreview();
+
+        section("Hero & Colours");
+        boolean fullDef = getResources().getBoolean(R.bool.m3_hero_full_bleed);
+        choice(R.drawable.m3_ic_movie, "Top of Home", "Full-screen backdrop or rounded card.",
+                new String[]{"Full-screen backdrop", "Card"}, M3Data.opt(this, "hero_full", fullDef) ? 0 : 1,
+                i -> { M3Data.setOpt(this, "hero_full", i == 0); renderHomePreview(); });
+        choice(R.drawable.m3_ic_play, "Backdrop quality", "Sharp draws at full resolution; Balanced is faster on slower TVs.",
+                new String[]{"Sharp", "Balanced"}, M3Data.opt(this, "hero_sharp", true) ? 0 : 1,
+                i -> M3Data.setOpt(this, "hero_sharp", i == 0));
+        String[] accentNames = new String[M3Data.ACCENTS.length];
+        int accentAt = 0, accent = M3Data.optInt(this, "accent", -1);
+        for (int i = 0; i < accentNames.length; i++) {
+            accentNames[i] = M3Data.ACCENTS[i][0];
+            if (Integer.parseInt(M3Data.ACCENTS[i][1]) == accent) accentAt = i;
+        }
+        choice(R.drawable.m3_ic_tune, "Colours", "From artwork: adapts dynamically. Or pick one fixed colour.",
+                accentNames, accentAt, i -> {
+                    int h = Integer.parseInt(M3Data.ACCENTS[i][1]);
+                    M3Data.setOpt(this, "accent", h);
+                    if (h >= 0) M3Style.seed(h);
+                    renderHomePreview();
+                });
+        String[] fonts = new String[M3Font.ALL.length];
+        for (int i = 0; i < fonts.length; i++) fonts[i] = M3Font.ALL[i][0];
+        choice(R.drawable.m3_ic_font, "Font", M3Font.ALL[M3Style.font()][2] + " Updates live.",
+                fonts, M3Style.font(), i -> {
+                    M3Data.setOpt(this, M3Font.KEY, i);
+                    M3Style.setFont(i);
+                    int at = focusedIndex(), y = scroll.getScrollY();
+                    list.post(() -> {
+                        if (isDestroyed()) return;
+                        build();
+                        selectCategory(CAT_LOOK, false);
+                        focusRow(at);
+                        scroll.post(() -> scroll.scrollTo(0, y));
+                    });
+                });
+        boolean[] pb = {M3Data.opt(this, "pure_black", false)};
+        M3Switch pbSw = new M3Switch(this, pb[0]);
+        row(R.drawable.m3_ic_tune, "Pure black background", null, pbSw, "True black behind rows instead of a tinted dark surface.", () -> {
+            pb[0] = !pb[0]; M3Data.setOpt(this, "pure_black", pb[0]); pbSw.set(pb[0]); renderHomePreview();
+        }, null);
+        toggle(R.drawable.m3_ic_movie, "Title logos", "Show transparent title logos in the hero when available.", "hero_logos", true);
+        toggle(R.drawable.m3_ic_movie, "Show artwork", "Use the show's own artwork for Continue watching.", "show_art", true);
+
+        section("Top Bar & Icons");
+        choice(R.drawable.m3_ic_apps, "App icons on For you", "Wide banners or round icons.", new String[]{"Banners", "Circles"},
+                M3Data.opt(this, "circle_apps", false) ? 1 : 0, i -> { M3Data.setOpt(this, "circle_apps", i == 1); renderHomePreview(); });
+        String tl = M3Data.topLeft(this);
+        row(topLeftIcon(tl), "Top left button", M3Data.topLeftName(this, tl), "Inputs, quick actions, an app, or hidden.",
+                this::showTopLeft, null);
+        rows.round();
+        lockRightPaneFocus();
+        if (focusRight) focusRightPane();
+    }
+
+    private void showCatWeatherHero(boolean focusRight) {
+        clear(MAIN, "Clock & Weather", "Clock format, live weather next to the clock, temperature units, and city selection.");
+        section("Clock");
+        android.content.SharedPreferences sys = getSharedPreferences("tvhome_settings", MODE_PRIVATE);
+        String fmt = sys.getString("clock_format", "system");
+        int fmtIdx = "12".equals(fmt) ? 1 : "24".equals(fmt) ? 2 : 0;
+        choice(R.drawable.m3_ic_timer, "Clock format", "Applies to Home and the Clock screensaver.",
+                new String[]{"System default", "12-hour", "24-hour"}, fmtIdx, i -> {
+                    sys.edit().putString("clock_format", i == 1 ? "12" : i == 2 ? "24" : "system").apply();
+                    M3Data.bumpSettings(this);
+                });
+        section("Weather");
+        String wxLabel = !M3Weather.on(this) ? "Off"
+                : M3Weather.place(this).isEmpty() ? "Automatic (by IP)" : M3Weather.place(this);
+        row(R.drawable.m3_wx_partly, "Location", wxLabel,
+                "Search for a town or switch between automatic IP location and Off.", () -> showWeather(null), null);
+        choice(R.drawable.m3_ic_tune, "Units", "Temperature scale shown next to the clock and on the screensaver.",
+                new String[]{"Celsius (\u00b0C)", "Fahrenheit (\u00b0F)"}, M3Weather.fahrenheit(this) ? 1 : 0,
+                i -> M3Data.setOpt(this, "weather_f", i == 1));
+        row(R.drawable.m3_wx_partly, "Use automatic location (by IP)", null,
+                "Detects your city automatically using your public IP.", () -> {
+            getSharedPreferences(M3Data.PREFS, MODE_PRIVATE).edit()
+                    .putBoolean("weather_off", false)
+                    .remove("weather_place").remove("weather_at")
+                    .remove("weather_auto_time").remove("weather_time").apply();
+            M3Data.bumpSettings(this);
+            selectCategory(CAT_WEATHER, true);
+            status.setText("Weather set to Automatic.");
+        }, null);
+        rows.round();
+        lockRightPaneFocus();
+        if (focusRight) focusRightPane();
+    }
+
+    private void showCatScreensaver(boolean focusRight) {
+        clear(MAIN, "Screensaver", "Material 3 Expressive Clock screensaver with Google Sans Flex, live weather, and ambient glow.");
+        renderScreensaverPreview();
+
+        String activeComp = android.provider.Settings.Secure.getString(getContentResolver(), "screensaver_components");
+        boolean isClockActive = activeComp != null && activeComp.contains("ClockDream");
+        boolean dreamEnabled = android.provider.Settings.Secure.getInt(getContentResolver(), "screensaver_enabled", 1) == 1;
+
+        section("Clock & Layout");
+        String[] posNames = {"Drifting", "Top-left", "Top-center", "Top-right", "Middle-left", "Center", "Middle-right", "Bottom-left", "Bottom-center", "Bottom-right"};
+        int pos = Math.max(0, Math.min(9, M3Data.optInt(this, "ss_pos", 0)));
+        choice(R.drawable.m3_ic_move, "Clock position", "Drifting moves every minute to prevent burn-in, or pin it to one of nine spots.",
+                posNames, pos, i -> { M3Data.setOpt(this, "ss_pos", i); renderScreensaverPreview(); });
+
+        String[] szNames = {"Small", "Medium", "Large", "Extra large"};
+        int sz = Math.max(0, Math.min(3, M3Data.optInt(this, "ss_size", 1)));
+        choice(R.drawable.m3_ic_font, "Clock size", "How large the clock draws on the screensaver.",
+                szNames, sz, i -> { M3Data.setOpt(this, "ss_size", i); renderScreensaverPreview(); });
+
+        boolean[] dtOn = {M3Data.opt(this, "ss_date", true)};
+        M3Switch dtSw = new M3Switch(this, dtOn[0]);
+        row(R.drawable.m3_wx_partly, "Date & weather", null, dtSw, "Shows today's date and live temperature under the clock.", () -> {
+            dtOn[0] = !dtOn[0];
+            M3Data.setOpt(this, "ss_date", dtOn[0]);
+            dtSw.set(dtOn[0]);
+            renderScreensaverPreview();
+        }, null);
+
+        int gl = Math.max(0, Math.min(2, M3Data.optInt(this, "ss_glow", 0)));
+        choice(R.drawable.m3_ic_tune, "Ambient glow", "Cycling shifts smoothly between colours. Match accent uses Home's colour. Off is pure black.",
+                new String[]{"Cycling colours", "Match accent", "Off (pure black)"}, gl,
+                i -> { M3Data.setOpt(this, "ss_glow", i); renderScreensaverPreview(); });
+
+        section("Actions");
+        row(R.drawable.m3_ic_play, "Preview screensaver now", null,
+                "Starts the M3 Expressive Clock screensaver full screen right now. Press any key to exit.", () -> {
+            try { startActivity(new Intent(this, com.gathin.tvhome.ClockActivity.class)); }
+            catch (Exception ignored) { }
+        }, null);
+        row(R.drawable.m3_ic_picture, "Use Clock as TV screensaver", isClockActive && dreamEnabled ? "Active" : "Not active",
+                "Sets M3 Home's Clock as Android TV's system screensaver.", () -> {
+            try {
+                android.provider.Settings.Secure.putString(getContentResolver(), "screensaver_components",
+                        getPackageName() + "/.ClockDream");
+                android.provider.Settings.Secure.putInt(getContentResolver(), "screensaver_enabled", 1);
+                selectCategory(CAT_SCREENSAVER, true);
+                status.setText("Clock screensaver activated.");
+            } catch (SecurityException e) {
+                try { startActivity(new Intent(android.provider.Settings.ACTION_DREAM_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); }
+                catch (Exception ignored) { }
+            }
+        }, null);
+        row(R.drawable.m3_ic_settings, "Android TV screensaver settings", null,
+                "Choose idle timeout (when the screensaver starts) or switch screensavers.", () -> {
+            try { startActivity(new Intent(android.provider.Settings.ACTION_DREAM_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); }
+            catch (Exception ignored) {
+                try { startActivity(com.gathin.tvhome.InputNamesBridge.systemSettings(this).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); }
+                catch (Exception ignored2) { }
+            }
+        }, null);
+        rows.round();
+        lockRightPaneFocus();
+        if (focusRight) focusRightPane();
+    }
+
+    // ------------------------------------------------------------------ Settings Search (ported from RELaunch)
+
+    private static final String[][] SEARCH_INDEX = {
+            {"Rotating suggestions", "hero cinemeta nuvio movies shows", "0"},
+            {"Turn pages automatically", "hero timer rotation interval", "0"},
+            {"Now Playing", "music spotify podcasts media hero", "0"},
+            {"Your apps", "home row apps dock", "0"},
+            {"Continue watching row", "nuvio watch next progress bar", "0"},
+            {"Adaptive tile colors", "continue watching thumbnail color", "0"},
+            {"Reset app order", "apps sort default", "0"},
+            {"Top of Home", "full screen backdrop card hero", "1"},
+            {"Backdrop quality", "sharp balanced performance speed", "1"},
+            {"Colours", "accent theme palette artwork", "1"},
+            {"Font", "google sans flex roboto typography", "1"},
+            {"Pure black background", "oled dark theme", "1"},
+            {"App icons on For you", "banners circles", "1"},
+            {"Top left button", "inputs quick actions hidden", "1"},
+            {"Clock format", "12 hour 24 hour time", "2"},
+            {"Weather location & units", "temperature celsius fahrenheit city ip", "2"},
+            {"Screensaver position & size", "clock dream drifting glow oled", "3"},
+            {"Quick settings panel & Dimmer", "brightness overlay slider tiles reorder", "4"},
+            {"Add / pin app shortcuts", "quick settings apps favorite", "4"},
+            {"Xperience add-on", "catalog manifest stremio", "5"},
+            {"Nuvio", "player continue watching", "5"},
+            {"Live TV apps & channels", "tivimate sparkle iptv sports", "5"},
+            {"Storage & Cache cleaner", "free space mb clear image catalog cache", "6"},
+            {"Home button & Updates", "setup wizard github version android tv settings", "7"}
+    };
+
+    private void showSearch() {
+        clear(SEARCH_PAGE, "Search settings", "Type any keyword (e.g. dimmer, font, weather, cache, screensaver) to jump right to it.");
+        EditText box = field("Search settings\u2026", InputType.TYPE_CLASS_TEXT);
+        LinearLayout results = new LinearLayout(this);
+        results.setOrientation(LinearLayout.VERTICAL);
+        results.setClipChildren(false);
+        LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(-1, -2);
+        rlp.topMargin = u(10);
+        list.addView(results, rlp);
+        Runnable filter = () -> {
+            results.removeAllViews();
+            String q = box.getText().toString().trim().toLowerCase(java.util.Locale.ROOT);
+            int hits = 0;
+            for (String[] entry : SEARCH_INDEX) {
+                int cat = Integer.parseInt(entry[2]);
+                String hay = (entry[0] + " " + entry[1] + " " + CAT_NAMES[cat]).toLowerCase(java.util.Locale.ROOT);
+                if (q.isEmpty() || hay.contains(q)) {
+                    LinearLayout item = rows.row(CAT_ICONS[cat], null, entry[0], CAT_NAMES[cat], null,
+                            () -> help.setText("In " + CAT_NAMES[cat]), () -> {
+                                ((InputMethodManager) getSystemService(INPUT_METHOD_SERVICE)).hideSoftInputFromWindow(box.getWindowToken(), 0);
+                                selectCategory(cat, true);
+                            }, null);
+                    list.removeView(item);
+                    results.addView(item);
+                    if (++hits >= 12) break;
+                }
+            }
+            if (hits == 0) status.setText("No matching settings.");
+            else status.setText(null);
+            lockRightPaneFocus();
+        };
+        box.addTextChangedListener(new android.text.TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) { }
+            @Override public void onTextChanged(CharSequence s, int start, int before, int count) { }
+            @Override public void afterTextChanged(android.text.Editable s) { filter.run(); }
+        });
+        onDone(box, filter);
+        filter.run();
+        box.requestFocus();
+    }
+
+    private void showCatSources(boolean focusRight) {
+        clear(MAIN, "Sources & Live TV", "Connect Xperience, choose your Nuvio build, and configure Live TV.");
+        section("Catalogs & Player");
+        row(R.drawable.m3_ic_search, "Xperience", M3Data.hasXperience(this) ? "Connected" : "Not connected",
+                "Your Xperience add-on picks the For you rows, Movies/Shows tabs, and search.",
+                this::showXperience, null);
+        String nuvio = M3Data.nuvio(this);
+        List<android.content.ComponentName> nuvios = M3Data.nuvios(this);
+        if (nuvios.size() > 1) {
+            String[] names = new String[nuvios.size()];
+            int at = 0;
+            for (int i = 0; i < names.length; i++) {
+                names[i] = M3Data.nuvioName(this, nuvios.get(i).getPackageName());
+                if (nuvios.get(i).getPackageName().equals(nuvio)) at = i;
+            }
+            choice(R.drawable.m3_ic_movie, "Nuvio to use", "Continue watching, title pages and playback come from the one you pick.",
+                    names, at, i -> M3Data.setNuvio(this, nuvios.get(i).getPackageName()));
+        }
+        row(R.drawable.m3_ic_movie, nuvios.size() > 1 ? "Open Nuvio" : "Nuvio", nuvios.size() > 1 ? null
+                        : nuvio != null ? "Installed" : "Not installed",
+                "Continue watching, title pages and playback come from Nuvio." + (nuvio != null ? " OK opens it." : ""),
+                () -> {
+                    String p = M3Data.nuvio(this);
+                    Intent i = p == null ? null : M3Data.launchIntent(this, p);
+                    if (i != null) startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+                }, null);
+
+        section("Live TV");
+        List<String> live = M3Data.liveApps(this);
+        row(R.drawable.m3_ic_live, "Live TV apps", live.isEmpty() ? "None" : live.size() == 1
+                        ? M3Data.appLabel(this, live.get(0)) : live.size() + " apps",
+                "The apps on the Live tab.", this::showLiveApps, null);
+        toggle(R.drawable.m3_ic_live, "Recent channels", "Channels you watched last, on the Live tab.", M3Live.KEYS[M3Live.RECENT], true);
+        toggle(R.drawable.m3_ic_live, "Favourite channels", "Your favourites and what's on them now.", M3Live.KEYS[M3Live.FAVOURITES], true);
+        toggle(R.drawable.m3_ic_live, "Live sports", "Games on now that your channels are showing.", M3Live.KEYS[M3Live.SPORTS], true);
+
+        if (M3Assistant.available(this)) {
+            section("Voice");
+            row(R.drawable.m3_ic_mic, "Google Assistant", M3Assistant.on(this) ? "On" : "Off",
+                    "Shows the Assistant's answers on screen.", () -> showAssistant(null, false), null);
+        }
+        rows.round();
+        lockRightPaneFocus();
+        if (focusRight) focusRightPane();
+    }
+
+    private void showCatStorage(boolean focusRight) {
+        clear(MAIN, "Storage", "Breakdown of what M3 Home stores on your TV, plus one-click cache clean-up.");
+
+        // RELaunch-style segmented storage breakdown card in previewSlot
+        previewSlot.removeAllViews();
+        previewSlot.setVisibility(View.VISIBLE);
+        LinearLayout card = new LinearLayout(this);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setPadding(u(16), u(14), u(16), u(14));
+        android.graphics.drawable.GradientDrawable bg = M3Style.round(M3Style.surfaceContainer, 20);
+        bg.setStroke(u(1.2f), M3Style.withAlpha(M3Style.outline, .4f));
+        card.setBackground(bg);
+
+        LinearLayout header = new LinearLayout(this);
+        header.setGravity(Gravity.CENTER_VERTICAL);
+        TextView hTitle = text(13, M3Style.flex(750, 104), M3Style.onSurface);
+        hTitle.setText("M3 Home");
+        header.addView(hTitle, new LinearLayout.LayoutParams(0, -2, 1));
+        TextView totalTv = text(12, M3Style.flex(700, 100), M3Style.primary);
+        totalTv.setText("Calculating\u2026");
+        header.addView(totalTv);
+        card.addView(header, new LinearLayout.LayoutParams(-1, -2));
+
+        TextView tvFreeTv = text(9.5f, M3Style.flex(500, 100), M3Style.onSurfaceVar);
+        android.os.StatFs stat = new android.os.StatFs(android.os.Environment.getDataDirectory().getPath());
+        long freeB = stat.getAvailableBytes(), totalB = stat.getTotalBytes();
+        tvFreeTv.setText("TV storage: " + formatBytes(freeB) + " free of " + formatBytes(totalB));
+        LinearLayout.LayoutParams fLp = new LinearLayout.LayoutParams(-1, -2);
+        fLp.topMargin = u(3);
+        card.addView(tvFreeTv, fLp);
+
+        LinearLayout bar = new LinearLayout(this);
+        bar.setOrientation(LinearLayout.HORIZONTAL);
+        bar.setBackground(M3Style.round(M3Style.surfaceHighest, 99));
+        bar.setClipToOutline(true);
+        LinearLayout.LayoutParams bLp = new LinearLayout.LayoutParams(-1, u(10));
+        bLp.topMargin = u(12);
+        card.addView(bar, bLp);
+
+        LinearLayout legend = new LinearLayout(this);
+        legend.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout.LayoutParams lLp = new LinearLayout.LayoutParams(-1, -2);
+        lLp.topMargin = u(10);
+        card.addView(legend, lLp);
+
+        previewSlot.addView(card, new FrameLayout.LayoutParams(-1, -2));
+
+        section("Clean up");
+        View imgRow = row(R.drawable.m3_ic_picture, "Clear image cache", "\u2026",
+                "Deletes cached posters and backdrops. They reload automatically as you browse.", () -> {
+            M3Images.clearImageCache(this);
+            selectCategory(CAT_STORAGE, true);
+            status.setText("Image cache cleared.");
+        }, null);
+        View catRow = row(R.drawable.m3_ic_movie, "Clear catalogs & suggestions", "\u2026",
+                "Deletes cached Xperience/Cinemeta lists and picks fresh rotating suggestions.", () -> {
+            M3Images.clearCatalogCache(this);
+            getSharedPreferences("m3_suggestions", MODE_PRIVATE).edit().remove("day").remove("today").apply();
+            M3Data.bumpSettings(this);
+            selectCategory(CAT_STORAGE, true);
+            status.setText("Catalogs and suggestions refreshed.");
+        }, null);
+        row(R.drawable.m3_ic_delete, "Clear all launcher caches", null,
+                "Frees all cached images, catalogs, and suggestions at once.", () -> {
+            M3Images.clearCache(this);
+            getSharedPreferences("m3_suggestions", MODE_PRIVATE).edit().remove("day").remove("today").apply();
+            M3Data.bumpSettings(this);
+            selectCategory(CAT_STORAGE, true);
+            status.setText("All caches cleared.");
+        }, null);
+
+        section("TV Storage");
+        row(R.drawable.m3_ic_settings, "Android TV storage settings", null,
+                "Opens the TV's system storage screen for all installed apps.", () -> {
+            try { startActivity(new Intent(android.provider.Settings.ACTION_INTERNAL_STORAGE_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); }
+            catch (Exception ignored) {
+                try { startActivity(com.gathin.tvhome.InputNamesBridge.systemSettings(this).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); }
+                catch (Exception ignored2) { }
+            }
+        }, null);
+
+        rows.round();
+        lockRightPaneFocus();
+        if (focusRight) focusRightPane();
+
+        // Compute exact per-category sizes off the main thread
+        io.execute(() -> {
+            long apk = new java.io.File(getPackageCodePath()).length();
+            long imgs = M3Images.dirBytes(new java.io.File(getCacheDir(), "http"));
+            long cats = M3Images.dirBytes(new java.io.File(getCacheDir(), "xp"))
+                    + M3Images.dirBytes(new java.io.File(getCacheDir(), "cinemeta"));
+            long dataAll = M3Images.dirBytes(getDataDir());
+            long other = Math.max(0, dataAll - imgs - cats);
+            long total = apk + dataAll;
+            long[] parts = {apk, imgs, cats, other};
+            String[] labels = {"App", "Image cache", "Catalogs & suggestions", "Settings & runtime"};
+            int[] colors = {M3Style.primary, 0xFF4FC3F7, 0xFF81C784, 0xFFFFB74D};
+            main.post(() -> {
+                if (isDestroyed() || page != MAIN || activeCat != CAT_STORAGE) return;
+                totalTv.setText(formatBytes(total));
+                M3Rows.setValue(imgRow, formatBytes(imgs));
+                M3Rows.setValue(catRow, formatBytes(cats));
+                bar.removeAllViews();
+                legend.removeAllViews();
+                long sum = Math.max(1, total);
+                for (int i = 0; i < parts.length; i++) {
+                    if (parts[i] <= 0) continue;
+                    View seg = new View(this);
+                    seg.setBackgroundColor(colors[i]);
+                    bar.addView(seg, new LinearLayout.LayoutParams(0, -1, Math.max(0.03f, (float) parts[i] / sum)));
+                    LinearLayout rowL = new LinearLayout(this);
+                    rowL.setGravity(Gravity.CENTER_VERTICAL);
+                    View dot = new View(this);
+                    dot.setBackground(M3Style.round(colors[i], 99));
+                    rowL.addView(dot, new LinearLayout.LayoutParams(u(7), u(7)));
+                    TextView nm = text(9.5f, M3Style.flex(550, 100), M3Style.onSurface);
+                    nm.setText(labels[i]);
+                    LinearLayout.LayoutParams nlp = new LinearLayout.LayoutParams(0, -2, 1);
+                    nlp.leftMargin = u(8);
+                    rowL.addView(nm, nlp);
+                    TextView szTv = text(9.5f, M3Style.flex(600, 100), M3Style.onSurfaceVar);
+                    szTv.setText(formatBytes(parts[i]));
+                    rowL.addView(szTv);
+                    LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(-1, -2);
+                    if (legend.getChildCount() > 0) rlp.topMargin = u(4);
+                    legend.addView(rowL, rlp);
+                }
+            });
+        });
+    }
+
+    private static String formatBytes(long b) {
+        if (b >= 1024L * 1024L * 1024L) return String.format(java.util.Locale.US, "%.1f GB", b / (1024.0 * 1024.0 * 1024.0));
+        if (b >= 1024L * 1024L) return String.format(java.util.Locale.US, "%.1f MB", b / (1024.0 * 1024.0));
+        if (b >= 1024L) return String.format(java.util.Locale.US, "%.0f KB", b / 1024.0);
+        return b + " B";
+    }
+
+    private void showCatSystem(boolean focusRight) {
+        clear(MAIN, "System", "Setup, Android TV system settings, and launcher updates.");
+        section("Setup & TV");
+        row(R.drawable.m3_ic_settings, "Home button", null, "How the remote's Home button reaches M3 Home.",
+                () -> startActivity(new Intent(this, M3Setup.class).putExtra(M3Setup.EXTRA_STEP, M3Setup.STEP_HOME)), null);
+        row(R.drawable.m3_ic_play, "Run setup again", null, "The first-run setup: Nuvio, Live TV apps, Xperience and the Home button.",
+                () -> startActivity(new Intent(this, M3Setup.class)), null);
+        row(R.drawable.m3_ic_settings, "Android TV system settings", null, "Opens the TV's own Settings app.", () -> {
+            try { startActivity(com.gathin.tvhome.InputNamesBridge.systemSettings(this).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); }
+            catch (Exception ignored) { }
+        }, null);
+
+        section("Updates");
+        updateRow("Check for updates", "Version " + M3Update.installed(this));
+        toggle(R.drawable.m3_ic_info, "Check automatically", "Checks GitHub once a day while Home is on screen.", "update_auto", true);
+        rows.round();
+        lockRightPaneFocus();
+        if (focusRight) focusRightPane();
+    }
+
+    // ------------------------------------------------------------------ Live Previews (left pane)
+
+    private String qsSelectedId;
+    private LinearLayout qsActionsBar;
+
+    private void renderQuickPreview() { renderQuickPreview(null); }
+
+    private void renderQuickPreview(String focusTag) {
+        if (previewSlot == null) return;
+        previewSlot.removeAllViews();
+        previewSlot.setVisibility(View.VISIBLE);
+
+        LinearLayout wrap = new LinearLayout(this);
+        wrap.setOrientation(LinearLayout.VERTICAL);
+        wrap.setClipChildren(false);
+
+        LinearLayout card = new LinearLayout(this);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setClipChildren(false);
+        card.setPadding(u(14), u(12), u(14), u(14));
+        android.graphics.drawable.GradientDrawable bg = M3Style.round(M3Style.surfaceContainer, 22);
+        bg.setStroke(u(1.2f), M3Style.withAlpha(M3Style.outline, .45f));
+        card.setBackground(bg);
+
+        // Header clock
+        LinearLayout head = new LinearLayout(this);
+        head.setGravity(Gravity.BOTTOM);
+        TextView clk = text(16, M3Style.flex(900, 120), M3Style.onSurface);
+        clk.setText(android.text.format.DateFormat.getTimeFormat(this).format(new java.util.Date()));
+        head.addView(clk, new LinearLayout.LayoutParams(0, -2, 1));
+        TextView tag = text(8, M3Style.flex(650, 100), M3Style.primary);
+        tag.setText(PanelButtons.on(this) ? "CLICK ANY TILE TO EDIT" : "PANEL OFF");
+        head.addView(tag);
+        card.addView(head, new LinearLayout.LayoutParams(-1, -2));
+
+        // Volume slider bar (always shown, non-focusable)
+        card.addView(miniSlider(R.drawable.m3_ic_volume, 0.72f, "Volume", true, false), miniLpH(8, 32));
+
+        // Interactive Dimmer slider (click to toggle on/off!)
+        boolean dimOn = PanelButtons.dimmerOn(this);
+        int dim = com.gathin.tvhome.ScreenDim.level(this);
+        FrameLayout dimView = miniSlider(R.drawable.m3_ic_brightness, dimOn ? Math.max(0.28f, dim / 80f) : 0.18f,
+                dimOn ? (dim > 0 ? "Dimmer \u00b7 " + dim + "%" : "Dimmer \u00b7 On") : "Dimmer \u00b7 Hidden", dimOn, true);
+        dimView.setTag("dimmer");
+        dimView.setOnClickListener(v -> {
+            M3Data.setOpt(this, PanelButtons.DIMMER, !dimOn);
+            renderQuickPreview("dimmer");
+            lockRightPaneFocus();
+            status.setText(!dimOn ? "Dimmer slider enabled." : "Dimmer slider hidden.");
+        });
+        card.addView(dimView, miniLpH(6, 32));
+
+        // Interactive 2-column tile grid (ALL built-in buttons, hidden shown dimmed + pinned apps)
+        List<View> miniTiles = new ArrayList<>();
+        Set<String> hidden = PanelButtons.hidden(this);
+        List<String> here = PanelButtons.here(this);
+        for (String id : here) {
+            if (PanelButtons.needsHelper(id)) continue;
+            boolean vis = !hidden.contains(id);
+            boolean sel = id.equals(qsSelectedId);
+            View tv = miniTile(PanelButtons.icon(id), null, PanelButtons.name(id), vis, sel);
+            tv.setTag(id);
+            tv.setOnClickListener(v -> {
+                qsSelectedId = id;
+                renderQuickPreview(id);
+                lockRightPaneFocus();
+                if (qsActionsBar != null && qsActionsBar.getChildCount() > 0) qsActionsBar.getChildAt(0).requestFocus();
+            });
+            miniTiles.add(tv);
+        }
+        for (String pkg : PanelButtons.apps(this)) {
+            String appTag = "app:" + pkg;
+            boolean sel = appTag.equals(qsSelectedId);
+            View tv = miniTile(R.drawable.m3_ic_apps, M3Data.appIcon(this, pkg), M3Data.appLabel(this, pkg), true, sel);
+            tv.setTag(appTag);
+            tv.setOnClickListener(v -> {
+                qsSelectedId = appTag;
+                renderQuickPreview(appTag);
+                lockRightPaneFocus();
+                if (qsActionsBar != null && qsActionsBar.getChildCount() > 0) qsActionsBar.getChildAt(0).requestFocus();
+            });
+            miniTiles.add(tv);
+        }
+
+        View toFocus = "dimmer".equals(focusTag) ? dimView : null;
+        for (int i = 0; i < miniTiles.size(); i += 2) {
+            LinearLayout r = new LinearLayout(this);
+            r.setClipChildren(false);
+            View leftTile = miniTiles.get(i);
+            leftTile.setId(View.generateViewId());
+            if (focusTag != null && focusTag.equals(leftTile.getTag())) toFocus = leftTile;
+            LinearLayout.LayoutParams lp0 = new LinearLayout.LayoutParams(0, u(38), 1);
+            r.addView(leftTile, lp0);
+            if (i + 1 < miniTiles.size()) {
+                View rightTile = miniTiles.get(i + 1);
+                rightTile.setId(View.generateViewId());
+                if (focusTag != null && focusTag.equals(rightTile.getTag())) toFocus = rightTile;
+                rightTile.setNextFocusLeftId(leftTile.getId());
+                leftTile.setNextFocusRightId(rightTile.getId());
+                LinearLayout.LayoutParams lp1 = new LinearLayout.LayoutParams(0, u(38), 1);
+                lp1.leftMargin = u(7);
+                r.addView(rightTile, lp1);
+            }
+            card.addView(r, miniLp(i == 0 ? 9 : 6));
+        }
+
+        // Footer pills
+        LinearLayout foot = new LinearLayout(this);
+        LinearLayout.LayoutParams fa = new LinearLayout.LayoutParams(0, u(28), 1), fb = new LinearLayout.LayoutParams(0, u(28), 1);
+        fb.leftMargin = u(7);
+        foot.addView(miniPill("TV settings"), fa);
+        foot.addView(miniPill("Launcher"), fb);
+        card.addView(foot, miniLp(10));
+        wrap.addView(card, new LinearLayout.LayoutParams(u(430), -2));
+
+        // Inline action bar for the selected preview tile (RELaunch-style qsActions)
+        qsActionsBar = new LinearLayout(this);
+        qsActionsBar.setOrientation(LinearLayout.HORIZONTAL);
+        qsActionsBar.setClipChildren(false);
+        if (qsSelectedId != null) {
+            if (qsSelectedId.startsWith("app:")) {
+                String pkg = qsSelectedId.substring(4);
+                qsActionsBar.addView(qsActionChip("Remove " + M3Data.appLabel(this, pkg), () -> {
+                    List<String> apps = PanelButtons.apps(this);
+                    apps.remove(pkg);
+                    PanelButtons.setApps(this, apps);
+                    qsSelectedId = null;
+                    renderQuickPreview("dimmer");
+                    lockRightPaneFocus();
+                    status.setText("Removed app shortcut.");
+                }), qsChipLp(false));
+            } else {
+                String id = qsSelectedId;
+                boolean vis = !hidden.contains(id);
+                qsActionsBar.addView(qsActionChip(vis ? "Hide " + PanelButtons.name(id) : "Show " + PanelButtons.name(id), () -> {
+                    Set<String> h = PanelButtons.hidden(this);
+                    if (!h.remove(id)) h.add(id);
+                    M3Data.setOpt(this, PanelButtons.HIDDEN, String.join(",", h));
+                    renderQuickPreview(id);
+                    lockRightPaneFocus();
+                }), qsChipLp(false));
+                qsActionsBar.addView(qsActionChip("\u2039 Move earlier", () -> {
+                    List<String> before = PanelButtons.order(this), after = PanelButtons.move(before, here, id, -1);
+                    if (!after.equals(before)) M3Data.setOpt(this, PanelButtons.ORDER, String.join(",", after));
+                    renderQuickPreview(id);
+                    lockRightPaneFocus();
+                }), qsChipLp(true));
+                qsActionsBar.addView(qsActionChip("Move later \u203a", () -> {
+                    List<String> before = PanelButtons.order(this), after = PanelButtons.move(before, here, id, 1);
+                    if (!after.equals(before)) M3Data.setOpt(this, PanelButtons.ORDER, String.join(",", after));
+                    renderQuickPreview(id);
+                    lockRightPaneFocus();
+                }), qsChipLp(true));
+            }
+            // Wire Left/Right inside action bar so Left doesn't jump to sidebar from 2nd/3rd button
+            for (int k = 0; k < qsActionsBar.getChildCount(); k++) qsActionsBar.getChildAt(k).setId(View.generateViewId());
+            for (int k = 1; k < qsActionsBar.getChildCount(); k++) {
+                qsActionsBar.getChildAt(k).setNextFocusLeftId(qsActionsBar.getChildAt(k - 1).getId());
+                qsActionsBar.getChildAt(k - 1).setNextFocusRightId(qsActionsBar.getChildAt(k).getId());
+            }
+            LinearLayout.LayoutParams abp = new LinearLayout.LayoutParams(-2, -2);
+            abp.topMargin = u(8);
+            wrap.addView(qsActionsBar, abp);
+        }
+
+        previewSlot.addView(wrap, new FrameLayout.LayoutParams(-1, -2));
+        if (toFocus != null) {
+            View target = toFocus;
+            target.post(target::requestFocus);
+        }
+    }
+
+    private LinearLayout.LayoutParams qsChipLp(boolean margin) {
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2);
+        if (margin) lp.leftMargin = u(6);
+        return lp;
+    }
+
+    private TextView qsActionChip(String label, Runnable action) {
+        TextView tv = text(10, M3Style.flex(700, 102), M3Style.onSecondaryContainer);
+        tv.setText(label);
+        tv.setPadding(u(12), u(7), u(12), u(7));
+        tv.setFocusable(true);
+        Runnable paint = () -> {
+            boolean f = tv.isFocused();
+            tv.setBackground(M3Style.round(f ? M3Style.primary : M3Style.secondaryContainer, 99));
+            tv.setTextColor(f ? M3Style.onPrimary : M3Style.onSecondaryContainer);
+        };
+        paint.run();
+        tv.setOnFocusChangeListener((v, has) -> { M3Style.springScale(v, has ? 1.06f : 1f); paint.run(); });
+        tv.setOnClickListener(v -> action.run());
+        return tv;
+    }
+
+    private LinearLayout.LayoutParams miniLp(int top) {
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
+        lp.topMargin = u(top);
+        return lp;
+    }
+
+    private LinearLayout.LayoutParams miniLpH(int top, int height) {
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, u(height));
+        lp.topMargin = u(top);
+        return lp;
+    }
+
+    private FrameLayout miniSlider(int icRes, float fillFrac, String label, boolean active, boolean interactive) {
+        FrameLayout f = new FrameLayout(this);
+        f.setLayoutParams(new LinearLayout.LayoutParams(-1, u(32)));
+        f.setAlpha(active ? 1f : 0.45f);
+        LinearLayout bar = new LinearLayout(this);
+        bar.setOrientation(LinearLayout.HORIZONTAL);
+        bar.setBackground(M3Style.round(M3Style.secondaryContainer, 14));
+        bar.setClipToOutline(true);
+        View fill = new View(this);
+        fill.setBackground(M3Style.round(active ? M3Style.primary : M3Style.outline, 14));
+        bar.addView(fill, new LinearLayout.LayoutParams(0, -1, Math.max(0.12f, fillFrac)));
+        if (fillFrac < 1f) bar.addView(new View(this), new LinearLayout.LayoutParams(0, -1, 1f - Math.max(0.12f, fillFrac)));
+        f.addView(bar, new FrameLayout.LayoutParams(-1, -1));
+        ImageView ic = new ImageView(this);
+        ic.setImageResource(icRes);
+        ic.setImageTintList(android.content.res.ColorStateList.valueOf(active ? M3Style.onPrimary : M3Style.surface));
+        FrameLayout.LayoutParams ip = new FrameLayout.LayoutParams(u(14), u(14), Gravity.CENTER_VERTICAL | Gravity.START);
+        ip.leftMargin = u(11);
+        f.addView(ic, ip);
+        TextView tv = text(10, M3Style.flex(700, 100), fillFrac > 0.85f && active ? M3Style.onPrimary : M3Style.onSecondaryContainer);
+        tv.setText(label);
+        FrameLayout.LayoutParams tp = new FrameLayout.LayoutParams(-2, -2, Gravity.CENTER_VERTICAL | Gravity.END);
+        tp.rightMargin = u(11);
+        f.addView(tv, tp);
+        if (interactive) {
+            f.setFocusable(true);
+            f.setOnFocusChangeListener((v, has) -> {
+                android.graphics.drawable.GradientDrawable gd = M3Style.round(M3Style.secondaryContainer, 14);
+                if (has) gd.setStroke(u(2.2f), M3Style.onSurface);
+                bar.setBackground(gd);
+                M3Style.springScale(v, has ? 1.02f : 1f);
+                if (has) help.setText("Press OK to show or hide the Dimmer slider in Quick settings.");
+            });
+        }
+        return f;
+    }
+
+    private LinearLayout miniTile(int icRes, android.graphics.drawable.Drawable appDrawable, String label, boolean visible, boolean selected) {
+        LinearLayout t = new LinearLayout(this);
+        t.setGravity(Gravity.CENTER_VERTICAL);
+        t.setPadding(u(8), 0, u(10), 0);
+        t.setAlpha(visible ? 1f : 0.38f);
+        Runnable paintTile = () -> {
+            boolean has = t.isFocused();
+            android.graphics.drawable.GradientDrawable bg = M3Style.round(
+                    has ? M3Style.secondaryContainer : selected ? M3Style.secondaryContainer : M3Style.surfaceHighest, 19);
+            if (has) bg.setStroke(u(2.2f), M3Style.onSurface);
+            else if (selected) bg.setStroke(u(1.5f), M3Style.primary);
+            t.setBackground(bg);
+        };
+        paintTile.run();
+        ImageView ic = new ImageView(this);
+        if (appDrawable != null) {
+            ic.setImageDrawable(appDrawable);
+            ic.setPadding(u(2), u(2), u(2), u(2));
+        } else {
+            ic.setImageResource(icRes);
+            ic.setPadding(u(5), u(5), u(5), u(5));
+            ic.setImageTintList(android.content.res.ColorStateList.valueOf(M3Style.onSecondaryContainer));
+        }
+        ic.setBackground(M3Style.round(M3Style.secondaryContainer, 99));
+        t.addView(ic, new LinearLayout.LayoutParams(u(24), u(24)));
+        TextView tv = text(10, M3Style.flex(680, 100), M3Style.onSurface);
+        tv.setText(visible ? label : label + " (Off)");
+        tv.setMaxLines(1);
+        tv.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, -2, 1);
+        lp.leftMargin = u(8);
+        t.addView(tv, lp);
+        t.setFocusable(true);
+        t.setOnFocusChangeListener((v, has) -> {
+            paintTile.run();
+            M3Style.springScale(v, has ? 1.03f : 1f);
+            if (has) help.setText("Press OK on " + label + " to hide/show, reorder, or remove it.");
+        });
+        return t;
+    }
+
+    private TextView miniPill(String label) {
+        TextView tv = text(7.5f, M3Style.flex(650, 100), M3Style.onSecondaryContainer);
+        tv.setText(label);
+        tv.setGravity(Gravity.CENTER);
+        tv.setBackground(M3Style.round(M3Style.secondaryContainer, 10));
+        return tv;
+    }
+
+    private void renderScreensaverPreview() {
+        if (previewSlot == null) return;
+        previewSlot.removeAllViews();
+        previewSlot.setVisibility(View.VISIBLE);
+
+        int pw = u(360), ph = u(202);
+        FrameLayout box = new FrameLayout(this);
+        android.graphics.drawable.GradientDrawable frame = M3Style.round(0xFF000000, 18);
+        frame.setStroke(u(1.5f), M3Style.withAlpha(M3Style.outline, .5f));
+        box.setBackground(frame);
+        box.setClipToOutline(true);
+
+        int glowMode = M3Data.optInt(this, "ss_glow", 0);
+        int pos = Math.max(0, Math.min(9, M3Data.optInt(this, "ss_pos", 0)));
+        int sz = Math.max(0, Math.min(3, M3Data.optInt(this, "ss_size", 1)));
+        boolean showDate = M3Data.opt(this, "ss_date", true);
+
+        int grav;
+        float gx = 0.5f, gy = 0.5f;
+        switch (pos) {
+            case 1: grav = Gravity.TOP | Gravity.START; gx = 0.25f; gy = 0.25f; break;
+            case 2: grav = Gravity.TOP | Gravity.CENTER_HORIZONTAL; gx = 0.5f; gy = 0.25f; break;
+            case 3: grav = Gravity.TOP | Gravity.END; gx = 0.75f; gy = 0.25f; break;
+            case 4: grav = Gravity.CENTER_VERTICAL | Gravity.START; gx = 0.25f; gy = 0.5f; break;
+            case 5: grav = Gravity.CENTER; break;
+            case 6: grav = Gravity.CENTER_VERTICAL | Gravity.END; gx = 0.75f; gy = 0.5f; break;
+            case 7: grav = Gravity.BOTTOM | Gravity.START; gx = 0.25f; gy = 0.75f; break;
+            case 8: grav = Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL; gx = 0.5f; gy = 0.75f; break;
+            case 9: grav = Gravity.BOTTOM | Gravity.END; gx = 0.75f; gy = 0.75f; break;
+            default: grav = Gravity.CENTER; gx = 0.58f; gy = 0.44f; break;
+        }
+
+        if (glowMode != 2) {
+            View glowView = new View(this);
+            android.graphics.drawable.GradientDrawable gd = new android.graphics.drawable.GradientDrawable();
+            gd.setGradientType(android.graphics.drawable.GradientDrawable.RADIAL_GRADIENT);
+            gd.setGradientRadius(pw * 0.55f);
+            gd.setGradientCenter(gx, gy);
+            int c = (glowMode == 1 ? M3Style.primary : 0xFF8A3FFC) & 0x00FFFFFF;
+            gd.setColors(new int[]{0x55000000 | c, 0x1A000000 | c, 0x00000000 | c});
+            glowView.setBackground(gd);
+            box.addView(glowView, new FrameLayout.LayoutParams(-1, -1));
+        }
+
+        LinearLayout col = new LinearLayout(this);
+        col.setOrientation(LinearLayout.VERTICAL);
+        col.setGravity(Gravity.CENTER_HORIZONTAL);
+        float cSize = sz == 0 ? 20f : sz == 2 ? 30f : sz == 3 ? 36f : 25f;
+        TextView clk = text(cSize, M3Style.flex(850, 118), 0xF5FFFFFF);
+        clk.setText(android.text.format.DateFormat.getTimeFormat(this).format(new java.util.Date()));
+        col.addView(clk);
+        if (showDate) {
+            TextView dt = text(8.5f, M3Style.flex(500, 100), 0xB3FFFFFF);
+            String wx = M3Weather.label(this);
+            String dStr = android.text.format.DateFormat.format("EEE, MMM d", new java.util.Date()).toString();
+            dt.setText(wx != null ? dStr + "  \u00b7  " + wx : dStr);
+            LinearLayout.LayoutParams dp = new LinearLayout.LayoutParams(-2, -2);
+            dp.topMargin = u(3);
+            col.addView(dt, dp);
+        }
+        FrameLayout.LayoutParams cp = new FrameLayout.LayoutParams(-2, -2, grav);
+        cp.setMargins(u(18), u(16), u(18), u(16));
+        box.addView(col, cp);
+
+        previewSlot.addView(box, new FrameLayout.LayoutParams(pw, ph));
+    }
+
+    private void renderHomePreview() {
+        if (previewSlot == null) return;
+        previewSlot.removeAllViews();
+        previewSlot.setVisibility(View.VISIBLE);
+
+        int pw = u(360), ph = u(202);
+        boolean pureBlack = M3Data.opt(this, "pure_black", false);
+        boolean fullHero = M3Data.opt(this, "hero_full", getResources().getBoolean(R.bool.m3_hero_full_bleed));
+        boolean circles = M3Data.opt(this, "circle_apps", false);
+        boolean showCw = M3Data.opt(this, "row_continue", true);
+
+        FrameLayout box = new FrameLayout(this);
+        android.graphics.drawable.GradientDrawable bg = M3Style.round(pureBlack ? 0xFF000000 : M3Style.surface, 18);
+        bg.setStroke(u(1.5f), M3Style.withAlpha(M3Style.outline, .5f));
+        box.setBackground(bg);
+        box.setClipToOutline(true);
+
+        // Mini hero backdrop
+        View hero = new View(this);
+        android.graphics.drawable.GradientDrawable hg = new android.graphics.drawable.GradientDrawable(
+                android.graphics.drawable.GradientDrawable.Orientation.TL_BR,
+                new int[]{M3Style.withAlpha(M3Style.primary, .42f), M3Style.withAlpha(M3Style.tertiaryContainer, .25f), 0x00000000});
+        if (!fullHero) hg.setCornerRadius(u(10));
+        hero.setBackground(hg);
+        FrameLayout.LayoutParams hp = new FrameLayout.LayoutParams(fullHero ? -1 : pw - u(20), u(82), Gravity.TOP | Gravity.CENTER_HORIZONTAL);
+        if (!fullHero) hp.topMargin = u(16);
+        box.addView(hero, hp);
+
+        // Top mini tabs + clock
+        LinearLayout top = new LinearLayout(this);
+        top.setGravity(Gravity.CENTER_VERTICAL);
+        TextView tabPill = text(7, M3Style.flex(700, 100), M3Style.onPrimary);
+        tabPill.setText("For you");
+        tabPill.setPadding(u(7), u(2), u(7), u(2));
+        tabPill.setBackground(M3Style.round(M3Style.primary, 99));
+        top.addView(tabPill);
+        View spacer = new View(this);
+        top.addView(spacer, new LinearLayout.LayoutParams(0, 1, 1));
+        TextView wxClk = text(7.5f, M3Style.flex(700, 100), M3Style.onSurface);
+        String wx = M3Weather.label(this);
+        wxClk.setText((wx != null ? wx + "  " : "") + android.text.format.DateFormat.getTimeFormat(this).format(new java.util.Date()));
+        top.addView(wxClk);
+        FrameLayout.LayoutParams tp = new FrameLayout.LayoutParams(-1, -2, Gravity.TOP);
+        tp.setMargins(u(12), u(8), u(12), 0);
+        box.addView(top, tp);
+
+        // Hero title sample in active font
+        TextView sampleTitle = text(13, M3Style.flex(900, 120), M3Style.onSurface);
+        sampleTitle.setText("Featured Title");
+        FrameLayout.LayoutParams stp = new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.START);
+        stp.setMargins(u(14), u(38), 0, 0);
+        box.addView(sampleTitle, stp);
+
+        // Mini apps row
+        LinearLayout appsRow = new LinearLayout(this);
+        for (int i = 0; i < 5; i++) {
+            View a = new View(this);
+            a.setBackground(M3Style.round(i == 0 ? M3Style.primary : M3Style.surfaceHighest, circles ? 99 : 6));
+            LinearLayout.LayoutParams ap = new LinearLayout.LayoutParams(circles ? u(22) : u(44), circles ? u(22) : u(24));
+            if (i > 0) ap.leftMargin = u(6);
+            appsRow.addView(a, ap);
+        }
+        FrameLayout.LayoutParams arp = new FrameLayout.LayoutParams(-1, -2, Gravity.TOP);
+        arp.setMargins(u(14), u(76), u(14), 0);
+        box.addView(appsRow, arp);
+
+        // Mini Continue watching row
+        if (showCw) {
+            LinearLayout cwRow = new LinearLayout(this);
+            for (int i = 0; i < 3; i++) {
+                FrameLayout cCard = new FrameLayout(this);
+                android.graphics.drawable.GradientDrawable cg = M3Style.round(M3Style.surfaceHigh, 7);
+                if (i == 0) cg.setStroke(u(1.2f), M3Style.primary);
+                cCard.setBackground(cg);
+                View bar = new View(this);
+                bar.setBackground(M3Style.round(M3Style.primary, 99));
+                FrameLayout.LayoutParams bp = new FrameLayout.LayoutParams(u(34), u(2.5f), Gravity.BOTTOM | Gravity.START);
+                bp.setMargins(u(5), 0, 0, u(4));
+                cCard.addView(bar, bp);
+                LinearLayout.LayoutParams cp = new LinearLayout.LayoutParams(u(76), u(42));
+                if (i > 0) cp.leftMargin = u(7);
+                cwRow.addView(cCard, cp);
+            }
+            FrameLayout.LayoutParams cwp = new FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM);
+            cwp.setMargins(u(14), 0, u(14), u(10));
+            box.addView(cwRow, cwp);
+        }
+
+        previewSlot.addView(box, new FrameLayout.LayoutParams(pw, ph));
+    }
+
+
+    private void updateRow(String name, String value) {
+        row(R.drawable.m3_ic_info, name, value, "Looks on GitHub for a newer M3 Home, and offers to install it.",
+                () -> { mainFocus = focusedIndex(); showUpdate("Checking\u2026", null); checkUpdate(); }, null);
+    }
+
+    // ------------------------------------------------------------------ Top left button
+
+    private static int topLeftIcon(String what) {
+        return what.equals(M3Data.TL_INPUTS) ? R.drawable.m3_ic_input : what.equals(M3Data.TL_QUICK) ? R.drawable.m3_ic_quick
+                : what.equals(M3Data.TL_NONE) ? R.drawable.m3_ic_stop : R.drawable.m3_ic_apps;
+    }
+
+    private void showTopLeft() {
+        clear(TOP_LEFT, "Top left\nbutton", "Pick what the button at the top left of Home does. Back returns without "
+                + "changing it.");
+        boolean inputs = M3Data.hasInputs(this);
+        String pick = M3Data.topLeftPick(this);
+        section("Button");
+        topLeftRow("", R.drawable.m3_ic_tune, "Automatic", "Inputs on a TV. Quick actions on a stick or box, which has "
+                + "no inputs.", pick);
+        if (inputs) topLeftRow(M3Data.TL_INPUTS, R.drawable.m3_ic_input, "Inputs", "The TV's HDMI inputs, with the names "
+                + "of what is plugged in.", pick);
+        topLeftRow(M3Data.TL_QUICK, R.drawable.m3_ic_quick, "Quick actions", "Sleep, Screensaver, Bluetooth and Wi-Fi. "
+                + "Sleep shows when M3 Home's button helper is on in Accessibility.", pick);
+        topLeftRow(M3Data.TL_NONE, R.drawable.m3_ic_stop, "Hidden", "No button: the tabs move to the left.", pick);
+        section("Open an app");
+        Set<String> apps = new LinkedHashSet<>();
+        for (ResolveInfo ri : getPackageManager().queryIntentActivities(new Intent(Intent.ACTION_MAIN)
+                .addCategory(Intent.CATEGORY_LEANBACK_LAUNCHER), 0))
+            if (!ri.activityInfo.packageName.equals(getPackageName())) apps.add(ri.activityInfo.packageName);
+        List<String> sorted = new ArrayList<>(apps);
+        sorted.sort((a, b) -> M3Data.appLabel(this, a).compareToIgnoreCase(M3Data.appLabel(this, b)));
+        for (String p : sorted) topLeftRow(M3Data.TL_APP + p, 0, M3Data.appLabel(this, p), null, pick);
+        focusRow(0);
+    }
+
+    private void topLeftRow(String what, int icon, String name, String rowHelp, String pick) {
+        android.graphics.drawable.Drawable app = what.startsWith(M3Data.TL_APP)
+                ? M3Data.appIcon(this, what.substring(M3Data.TL_APP.length())) : null;
+        rows.row(icon, app, name, what.equals(pick) ? "\u2713" : null, null,
+                () -> help.setText(rowHelp != null ? rowHelp : (String) help.getTag()), () -> {
+            M3Data.setOpt(this, "top_left", what);
+            showMain(mainFocus);
+        }, null);
+    }
+
+    // ------------------------------------------------------------------ Quick settings buttons
+
+    /** focus: the button to focus, or null for the first. */
+    private void showPanel(String focus, boolean focusRight) {
+        qsSelectedId = null;
+        clear(MAIN, "Quick settings", "Navigate onto any tile or the Dimmer slider in the preview to toggle, reorder, or remove it.");
+        renderQuickPreview(focus);
+        section("Options");
+        boolean[] panelOn = {PanelButtons.on(this)};
+        M3Switch panelSw = new M3Switch(this, panelOn[0]);
+        row(R.drawable.m3_ic_settings, "Quick settings panel", null, panelSw, "Off opens a simple two-row menu with TV settings and Launcher settings.", () -> {
+            panelOn[0] = !panelOn[0];
+            M3Data.setOpt(this, PanelButtons.ON, panelOn[0]);
+            panelSw.set(panelOn[0]);
+            renderQuickPreview();
+            lockRightPaneFocus();
+        }, null);
+        List<String> pinned = PanelButtons.apps(this);
+        row(R.drawable.m3_ic_apps, "Add / pin app shortcuts", pinned.isEmpty() ? "None" : pinned.size() + " of " + PanelButtons.MAX_APPS,
+                "Pin up to " + PanelButtons.MAX_APPS + " favorite apps directly inside Quick settings.",
+                this::showPanelApps, null);
+        row(R.drawable.m3_ic_move, "Reset layout", null, "Shows every button again, restores the dimmer slider, and clears pinned apps.", () -> {
+            M3Data.setOpt(this, PanelButtons.HIDDEN, "");
+            M3Data.setOpt(this, PanelButtons.ORDER, "");
+            M3Data.setOpt(this, PanelButtons.DIMMER, true);
+            PanelButtons.setApps(this, new ArrayList<>());
+            qsSelectedId = null;
+            showPanel(null, true);
+            status.setText("Quick settings reset.");
+        }, null);
+        rows.round();
+        lockRightPaneFocus();
+        if (focusRight) focusRightPane();
+    }
+
+    private void showPanelApps() {
+        clear(PANEL_APPS, "Quick settings\napps", "Pick up to " + PanelButtons.MAX_APPS + " apps. They appear live in the preview below.");
+        renderQuickPreview();
+        List<String> chosen = new ArrayList<>(PanelButtons.apps(this));
+        Set<String> installed = new LinkedHashSet<>();
+        for (ResolveInfo ri : getPackageManager().queryIntentActivities(new Intent(Intent.ACTION_MAIN)
+                .addCategory(Intent.CATEGORY_LEANBACK_LAUNCHER), 0))
+            if (!ri.activityInfo.packageName.equals(getPackageName())) installed.add(ri.activityInfo.packageName);
+        List<String> sorted = new ArrayList<>(installed);
+        sorted.sort((a, b) -> {
+            boolean ca = chosen.contains(a), cb = chosen.contains(b);
+            if (ca != cb) return ca ? -1 : 1;
+            return M3Data.appLabel(this, a).compareToIgnoreCase(M3Data.appLabel(this, b));
+        });
+        section("Apps (" + chosen.size() + " / " + PanelButtons.MAX_APPS + ")");
+        for (String p : sorted) {
+            boolean[] on = {chosen.contains(p)};
+            M3Switch sw = new M3Switch(this, on[0]);
+            rows.row(0, M3Data.appIcon(this, p), M3Data.appLabel(this, p), null, sw,
+                    () -> help.setText((String) help.getTag()), () -> {
+                if (on[0]) {
+                    chosen.remove(p);
+                    on[0] = false;
+                } else {
+                    if (chosen.size() >= PanelButtons.MAX_APPS) {
+                        status.setText("Up to " + PanelButtons.MAX_APPS + " apps can be pinned.");
+                        return;
+                    }
+                    chosen.add(p);
+                    on[0] = true;
+                }
+                sw.set(on[0]);
+                PanelButtons.setApps(this, chosen);
+                renderQuickPreview();
+                status.setText(chosen.size() + " of " + PanelButtons.MAX_APPS + " pinned.");
+            }, null);
+        }
+        focusRow(0);
+    }
+
+    // ------------------------------------------------------------------ Google Assistant
+
+    /** debugging: offer to turn USB debugging off, once a switch here has used it. */
+    private void showAssistant(String message, boolean debugging) {
+        boolean on = M3Assistant.on(this);
+        clear(ASSISTANT, "Google\nAssistant", "On: answers such as weather and time show on screen. This keeps Google's own "
+                + "launcher running, and its home may flash when you press Home.\n\n" + M3Assistant.memoryNote(this)
+                + "\n\nOff: Google's launcher is turned off. The microphone button leaves Home, as answers wouldn't show.");
+        status.setText(message);
+        section("Answers");
+        M3Switch sw = new M3Switch(this, on);
+        row(R.drawable.m3_ic_mic, "Show answers on screen", null, sw, null, () -> switchAssistant(!on), null);
+        if (debugging && android.provider.Settings.Global.getInt(getContentResolver(),
+                android.provider.Settings.Global.ADB_ENABLED, 0) == 1)
+            row(R.drawable.m3_ic_settings, "Turn USB debugging off", null, "The switch is done with it. Leaving debugging "
+                    + "on lets anything on your network ask to control the TV.", this::debuggingOff, null);
+        focusRow(0);
+    }
+
+    private void switchAssistant(boolean on) {
+        overAdb(adb -> {
+            if (on) M3Assistant.turnOn(this, adb); else M3Assistant.turnOff(this, adb);
+            return on ? "On. Press the microphone and ask for the weather." : "Off. Google's launcher is turned off.";
+        }, true);
+    }
+
+    private void debuggingOff() {
+        overAdb(adb -> {
+            adb.shell("settings put global adb_wifi_enabled 0");
+            try { adb.shell("settings put global adb_enabled 0"); } catch (java.io.IOException closes) { /* expected */ }
+            return "USB debugging is off.";
+        }, false);
+    }
+
+    private interface AdbWork { String run(LocalAdb adb) throws Exception; }
+
+    /** Runs work over the TV's own debugging, off the main thread, then shows the page again with what came of it. */
+    private void overAdb(AdbWork work, boolean offerDebuggingOff) {
+        busy = true;
+        status.setText("Connecting to this TV\u2026");
+        io.execute(() -> {
+            String said;
+            boolean connected = false;
+            try (LocalAdb adb = new LocalAdb()) {
+                adb.connect(this, 5555, () -> main.post(() -> status.setText(
+                        "On the TV: choose Allow (tick \u201cAlways allow from this computer\u201d).")));
+                connected = true;
+                main.post(() -> status.setText("Working\u2026"));
+                said = work.run(adb);
+            } catch (M3Assistant.Refused e) {
+                said = e.getMessage();
+            } catch (LocalAdb.TlsOnly e) {
+                said = "This TV only offers Wireless debugging with a pairing code, which M3 Home can't use.";
+            } catch (java.net.ConnectException e) {
+                said = "This needs USB debugging. Turn on Developer options (Settings \u203a System \u203a About \u203a press Build "
+                        + "seven times), then USB debugging, and try again.";
+            } catch (Exception e) {
+                said = "That didn't work: debugging wasn't allowed, or the TV stopped answering. Try again.";
+            }
+            String message = said;
+            boolean offer = connected && offerDebuggingOff;
+            main.post(() -> {
+                busy = false;
+                if (!isFinishing() && !isDestroyed()) showAssistant(message, offer);
+            });
+        });
+    }
+
+    // ------------------------------------------------------------------ updates
+
+    /** release: a newer one that can be installed from here, or null. */
+    private void showUpdate(String message, M3Update.Release release) {
+        clear(UPDATE, "Updates", "You have M3 Home " + M3Update.installed(this) + ". Updates come from its releases on "
+                + "GitHub. Your settings stay.");
+        status.setText(message);
+        section("M3 Home");
+        if (release != null) row(R.drawable.m3_ic_open, "Install version " + release.version, null, "Downloads it, then "
+                + "Android asks you to confirm. The first time, it may ask you to allow M3 Home to install apps. If the "
+                + "Home button stops working afterwards, turn on \u201cM3 Home button\u201d in Accessibility.",
+                () -> installUpdate(release), null);
+        row(R.drawable.m3_ic_search, "Check again", null, null, () -> { status.setText("Checking\u2026"); checkUpdate(); }, null);
+        focusRow(0);
+    }
+
+    private void checkUpdate() {
+        busy = true;
+        io.execute(() -> {
+            String said;
+            M3Update.Release found = null;
+            try {
+                M3Update.Release r = M3Update.latest();
+                M3Update.remember(this, r);
+                if (!M3Update.newer(r.version, M3Update.installed(this))) {
+                    said = "You have the latest version.";
+                } else if (!getResources().getBoolean(R.bool.m3_setup_wizard)) {
+                    // A build made for one TV holds its remote's buttons; the public APK would replace them.
+                    said = "Version " + r.version + " is out. This copy was built for this TV's remote, so update it "
+                            + "from the computer you installed it with.";
+                } else if (r.url.isEmpty()) {
+                    said = "Version " + r.version + " is out, but it can't be downloaded from here.";
+                } else {
+                    said = "Version " + r.version + " is out.";
+                    found = r;
+                }
+            } catch (Exception e) {
+                said = "Couldn't reach GitHub. Check the TV's internet and try again.";
+            }
+            String message = said;
+            M3Update.Release release = found;
+            main.post(() -> updateSaid(message, release));
+        });
+    }
+
+    private void installUpdate(M3Update.Release release) {
+        busy = true;
+        status.setText("Downloading\u2026");
+        io.execute(() -> {
+            try {
+                java.io.File apk = M3Update.download(this, release,
+                        p -> main.post(() -> status.setText("Downloading\u2026 " + p + "%")));
+                main.post(() -> {
+                    if (isFinishing() || isDestroyed()) { apk.delete(); return; }
+                    status.setText("Opening Android's installer\u2026");
+                    busy = false;
+                    stopListening();
+                    try {
+                        installing = M3Update.install(this, apk, m -> updateSaid(m, release));
+                    } catch (java.io.IOException | RuntimeException e) {
+                        updateSaid("Android couldn't install the update.", release);
+                    }
+                });
+            } catch (M3Update.Failed e) {
+                main.post(() -> updateSaid(e.getMessage(), release));
+            } catch (Exception e) {
+                main.post(() -> updateSaid("The download stopped. Try again.", release));
+            }
+        });
+    }
+
+    private void updateSaid(String message, M3Update.Release release) {
+        busy = false;
+        if (!isFinishing() && !isDestroyed()) showUpdate(message, release);
+    }
+
+    private void stopListening() {
+        if (installing != null) getApplicationContext().unregisterReceiver(installing);
+        installing = null;
+    }
+
+    // ------------------------------------------------------------------ Live TV apps
+
+    private void showLiveApps() {
+        clear(LIVE_APPS, "Live TV\napps", "Each app you pick gets a card on the Live tab. Back saves and returns.");
+        Set<String> chosen = new LinkedHashSet<>(M3Data.liveApps(this));
+        PackageManager pm = getPackageManager();
+        List<String> suggested = new ArrayList<>(), others = new ArrayList<>();
+        Set<String> tvInputApps = new LinkedHashSet<>();
+        for (ResolveInfo ri : pm.queryIntentServices(new Intent("android.media.tv.TvInputService"), 0))
+            tvInputApps.add(ri.serviceInfo.packageName);
+        for (ResolveInfo ri : pm.queryIntentActivities(new Intent(Intent.ACTION_MAIN)
+                .addCategory(Intent.CATEGORY_LEANBACK_LAUNCHER), 0)) {
+            String p = ri.activityInfo.packageName;
+            if (p.equals(getPackageName()) || suggested.contains(p) || others.contains(p)) continue;
+            if (M3Data.KNOWN_LIVE.contains(p) || tvInputApps.contains(p) || chosen.contains(p)) suggested.add(p);
+            else others.add(p);
+        }
+        others.sort((a, b) -> M3Data.appLabel(this, a).compareToIgnoreCase(M3Data.appLabel(this, b)));
+        Runnable save = () -> {
+            List<String> keep = new ArrayList<>();
+            for (String p : suggested) if (chosen.contains(p)) keep.add(p);
+            for (String p : others) if (chosen.contains(p)) keep.add(p);
+            M3Data.setLiveApps(this, keep);
+            M3Data.bumpSettings(this);
+        };
+        if (!suggested.isEmpty()) section("Suggested");
+        for (String p : suggested) appRow(p, chosen, save);
+        if (!others.isEmpty()) section("Other apps");
+        for (String p : others) appRow(p, chosen, save);
+        focusRow(0);
+    }
+
+    private void appRow(String pkg, Set<String> chosen, Runnable save) {
+        M3Switch sw = new M3Switch(this, chosen.contains(pkg));
+        rows.row(0, M3Data.appIcon(this, pkg), M3Data.appLabel(this, pkg), null, sw, null, () -> {
+            if (!chosen.remove(pkg)) chosen.add(pkg);
+            sw.set(chosen.contains(pkg));
+            save.run();
+        }, null);
+    }
+
+    // ------------------------------------------------------------------ Your apps
+
+    private void showHomeApps() {
+        clear(HOME_APPS, "Your apps", "Switch on the apps you want in the first row of For you. New ones go to the end of "
+                + "the row.\n\nTo change their order, hold OK on an app on For you and choose Move. Every app stays on the "
+                + "Apps tab.");
+        List<String> chosen = M3Data.homeApps(this);
+        List<String> others = new ArrayList<>(new LinkedHashSet<>(M3Data.appPackages(this)));
+        others.removeAll(chosen);
+        others.sort((a, b) -> M3Data.appLabel(this, a).compareToIgnoreCase(M3Data.appLabel(this, b)));
+        Set<String> on = new LinkedHashSet<>(chosen);
+        Runnable save = () -> {
+            M3Data.setHomeApps(this, new ArrayList<>(on));
+            M3Data.bumpSettings(this);
+        };
+        if (!chosen.isEmpty()) section("On For you, in order");
+        for (String p : chosen) appRow(p, on, save);
+        if (!others.isEmpty()) section("Other apps");
+        for (String p : others) appRow(p, on, save);
+        focusRow(0);
+    }
+
+    // ------------------------------------------------------------------ Weather
+
+    /** found: towns to pick from after a search, or null. */
+    private void showWeather(List<M3Weather.Place> found) {
+        boolean on = M3Weather.on(this);
+        clear(WEATHER, "Weather", (on ? "Showing the weather for " + M3Weather.place(this) + ".\n\n" : "")
+                + "Type your town, then pick it from the list. Your town goes to Open-Meteo.com, a free weather service, "
+                + "which M3 Home asks about once an hour while Home is on screen. Nothing else is sent.");
+        EditText field = field(on ? "Another town" : "Your town", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_WORDS);
+        Runnable search = () -> {
+            String q = field.getText().toString().trim();
+            if (q.length() < 2) { status.setText("Type your town first."); return; }
+            busy = true;
+            status.setText("Looking for " + q + "\u2026");
+            io.execute(() -> {
+                List<M3Weather.Place> got = M3Weather.search(q);
+                main.post(() -> {
+                    busy = false;
+                    if (isFinishing() || isDestroyed()) return;
+                    if (got == null) { status.setText("Couldn't reach Open-Meteo. Check the TV's internet and try again."); return; }
+                    if (got.isEmpty()) { status.setText("No town called " + q + ". Check the spelling, or try a bigger one nearby."); return; }
+                    showWeather(got);
+                });
+            });
+        };
+        onDone(field, search);
+        row(R.drawable.m3_ic_search, "Search", null, null, search, null);
+        int first = -1;
+        if (found != null) {
+            section("Pick your town");
+            first = list.getChildCount();
+            for (M3Weather.Place p : found) row(0, p.name, p.where, null, () -> {
+                M3Weather.set(this, p);
+                showMain(mainFocus);
+            }, null);
+        }
+        section("Display");
+        row(R.drawable.m3_wx_partly, "Automatic (by IP)", null, "Detects your city automatically using your public IP.", () -> {
+            getSharedPreferences(M3Data.PREFS, MODE_PRIVATE).edit()
+                    .putBoolean("weather_off", false)
+                    .remove("weather_place").remove("weather_at")
+                    .remove("weather_auto_time").remove("weather_time").apply();
+            M3Data.bumpSettings(this);
+            showMain(mainFocus);
+        }, null);
+        choice(R.drawable.m3_ic_tune, "Units", null, new String[]{"Celsius", "Fahrenheit"}, M3Weather.fahrenheit(this) ? 1 : 0,
+                i -> M3Data.setOpt(this, "weather_f", i == 1));
+        if (on) row(R.drawable.m3_ic_delete, "Turn off", null, "Takes the weather off Home and forgets your town.", () -> {
+            M3Weather.clear(this);
+            showMain(mainFocus);
+        }, null);
+        if (first >= 0) focusRow(first);
+        else { rows.round(); field.requestFocus(); }
+    }
+
+    // ------------------------------------------------------------------ text fields
+
+    /** A pill-shaped text field at the end of the page. */
+    private EditText field(String hint, int type) {
+        EditText field = new EditText(this);
+        field.setSingleLine(true);
+        field.setHint(hint);
+        field.setHintTextColor(M3Style.onSurfaceVar);
+        field.setTextColor(M3Style.onSurface);
+        field.setTextSize(TypedValue.COMPLEX_UNIT_PX, u(11));
+        field.setTypeface(M3Style.flex(500, 100));
+        field.setInputType(type);
+        field.setImeOptions(EditorInfo.IME_ACTION_DONE | EditorInfo.IME_FLAG_NO_EXTRACT_UI);
+        field.setPadding(u(16), 0, u(16), 0);
+        Runnable paint = () -> {
+            android.graphics.drawable.GradientDrawable g = M3Style.round(M3Style.surfaceHighest, 99);
+            if (field.isFocused()) g.setStroke(u(2), M3Style.primary);
+            field.setBackground(g);
+        };
+        field.setOnFocusChangeListener((v, f) -> paint.run());
+        paint.run();
+        LinearLayout.LayoutParams fp = new LinearLayout.LayoutParams(-1, u(38));
+        fp.topMargin = u(4);
+        list.addView(field, fp);
+        return field;
+    }
+
+    /** The keyboard's Done key: puts the keyboard away and runs the page's action. */
+    private void onDone(EditText field, Runnable action) {
+        field.setOnEditorActionListener((v, id, e) -> {
+            if (id == EditorInfo.IME_ACTION_DONE || (e != null && e.getKeyCode() == KeyEvent.KEYCODE_ENTER)) {
+                ((InputMethodManager) getSystemService(INPUT_METHOD_SERVICE)).hideSoftInputFromWindow(field.getWindowToken(), 0);
+                action.run();
+                return true;
+            }
+            return false;
+        });
+    }
+
+    // ------------------------------------------------------------------ Xperience
+
+    private void showXperience() {
+        boolean has = M3Data.hasXperience(this);
+        clear(XPERIENCE, "Xperience", "Paste your add-on's link: it ends in /manifest.json. The Google TV app on your "
+                + "phone has a keyboard, so you can paste it from there." + (has ? " Your current link stays until a "
+                + "new one is checked." : ""));
+        EditText field = field(has ? "A new link, https://\u2026/manifest.json" : "https://\u2026/manifest.json",
+                InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
+        Runnable connect = () -> {
+            String url = field.getText().toString().trim();
+            if (!url.startsWith("https://") || !url.endsWith("/manifest.json")) {
+                status.setText("That doesn't look like an add-on link: it starts with https:// and ends in /manifest.json.");
+                return;
+            }
+            busy = true;
+            status.setText("Checking the link\u2026");
+            io.execute(() -> {
+                boolean ok = M3Setup.looksLikeAddon(url);        // never logs the link: it's the person's own
+                main.post(() -> {
+                    busy = false;
+                    if (isFinishing()) return;
+                    if (!ok) { status.setText("That link didn't answer as an add-on. Check it and try again."); return; }
+                    M3Data.setXperience(this, url);
+                    Toast.makeText(this, "Xperience connected", Toast.LENGTH_SHORT).show();
+                    showMain(mainFocus);
+                });
+            });
+        };
+        onDone(field, connect);
+        row(R.drawable.m3_ic_next, "Connect", null, null, connect, null);
+        if (has) row(R.drawable.m3_ic_delete, "Remove link", null, "Takes Xperience off this TV. For you then "
+                + "shows Continue watching, your apps and YouTube only.", () -> {
+            M3Data.clearXperience(this);
+            Toast.makeText(this, "Xperience removed", Toast.LENGTH_SHORT).show();
+            showMain(mainFocus);
+        }, null);
+        rows.round();
+        field.requestFocus();
+    }
+}
