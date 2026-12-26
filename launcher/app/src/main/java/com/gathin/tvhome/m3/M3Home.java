@@ -92,7 +92,8 @@ public class M3Home extends Activity {
     /** The microphone is in the top bar; setup or the install script can change that too, so onResume looks again. */
     private boolean micShown;
     private int advanceMs = 10_000;
-    private boolean fixedAccent, nowEnabled = true, relaunchHome;
+    private boolean fixedAccent, nowEnabled = true, relaunchHome, rlShowHero = true;
+    private int rlDockCols = 5, rlGridCols = 5, rlGridRows = 0;
     private TextView rlGreeting, rlDate;
     private View rlDivider;
     private FrameLayout content, heroCard;
@@ -272,6 +273,10 @@ public class M3Home extends Activity {
     private void readSettings() {
         settingsRev = M3Data.settingsRev(this);
         relaunchHome = M3Data.opt(this, "home_relaunch", false);
+        rlDockCols = Math.max(4, Math.min(7, M3Data.optInt(this, "rl_dock_cols", 5)));
+        rlGridCols = Math.max(4, Math.min(6, M3Data.optInt(this, "rl_grid_cols", 5)));
+        rlGridRows = Math.max(0, Math.min(4, M3Data.optInt(this, "rl_grid_rows", 0)));
+        rlShowHero = M3Data.opt(this, "rl_hero", true);
         M3Style.pureBlack = M3Data.opt(this, "pure_black", false);
         fixedAccent = M3Style.applySavedTheme(this);
         if (!fixedAccent) M3Style.seed(M3Style.seedHue);
@@ -503,13 +508,16 @@ public class M3Home extends Activity {
         heroCard.setClipChildren(false);
         heroBg.setCornerRadius(u(28));
         if (!full) heroCard.setBackground(heroBg);
-        FrameLayout.LayoutParams hcp = new FrameLayout.LayoutParams(-1, u(HERO_H));
+        int heroH = relaunchHome ? (rlShowHero ? 168 : 10) : HERO_H;
+        FrameLayout.LayoutParams hcp = new FrameLayout.LayoutParams(-1, u(heroH));
         hcp.setMargins(u(48), 0, u(48), 0);
         content.addView(heroCard, hcp);
+        if (relaunchHome && !rlShowHero) heroCard.setVisibility(View.GONE);
         bg = new View(this);
         heroCard.addView(bg, new FrameLayout.LayoutParams(u(ART_W), -1, Gravity.END));
         if (full) bg.setVisibility(View.GONE);
         dots = new Dots(this);
+        dots.setVisibility(View.GONE);
         FrameLayout.LayoutParams dlp = new FrameLayout.LayoutParams(u(90), u(7), Gravity.END | Gravity.BOTTOM);
         dlp.setMargins(0, 0, u(26), u(full ? 20 : 32));   // level with the button
         heroCard.addView(dots, dlp);
@@ -670,23 +678,23 @@ public class M3Home extends Activity {
         hero.setClipToPadding(false);
         FrameLayout.LayoutParams hp = new FrameLayout.LayoutParams(u(430), -1);
         // Full bleed: text lines up with the rows. The card: even space above the chip and below the button.
-        if (full) hp.setMargins(0, u(22), 0, 0); else hp.setMargins(u(34), u(20), 0, u(20));
+        if (full) hp.setMargins(0, u(relaunchHome ? 4 : 22), 0, 0); else hp.setMargins(u(34), u(20), 0, u(20));
         heroCard.addView(hero, hp);
         heroChip = text(9, M3Style.flex(650, 100));
         heroChip.setPadding(u(9), u(4), u(9), u(4));
         heroChip.setLetterSpacing(.03f);
         hero.addView(heroChip, new LinearLayout.LayoutParams(-2, -2));
         // Display type: Roboto Flex, heavy and wide, up to two lines; long titles shrink to fit.
-        heroTitle = text(46, M3Style.flex(900, 130));
-        heroTitle.setMaxLines(2);
+        heroTitle = text(relaunchHome ? 34 : 46, M3Style.flex(900, 130));
+        heroTitle.setMaxLines(relaunchHome ? 1 : 2);
         heroTitle.setEllipsize(TextUtils.TruncateAt.END);
         heroTitle.setGravity(Gravity.BOTTOM | Gravity.START);
         heroTitle.setLetterSpacing(-.025f);
         heroTitle.setLineSpacing(0, .9f);
-        heroTitle.setAutoSizeTextTypeUniformWithConfiguration(u(26), u(46), 1, TypedValue.COMPLEX_UNIT_PX);
+        heroTitle.setAutoSizeTextTypeUniformWithConfiguration(u(relaunchHome ? 22 : 26), u(relaunchHome ? 34 : 46), 1, TypedValue.COMPLEX_UNIT_PX);
         // In the card the title takes the room the lines below it leave, and sits at its bottom: the button stays put at
         // the card's lower edge and the title, its details and the button always read as one block.
-        LinearLayout.LayoutParams htp = full ? new LinearLayout.LayoutParams(-1, u(88))
+        LinearLayout.LayoutParams htp = full ? new LinearLayout.LayoutParams(-1, u(relaunchHome ? 46 : 88))
                 : new LinearLayout.LayoutParams(-1, 0, 1);
         htp.topMargin = u(2);
         FrameLayout titleBox = new FrameLayout(this);
@@ -768,7 +776,7 @@ public class M3Home extends Activity {
         // Laid out under the hero (so focus moves between them the right way) and as tall as the whole content
         // area, so that sliding it up into the hero's place fills the screen.
         FrameLayout.LayoutParams rp = new FrameLayout.LayoutParams(-1, u(540 - HERO_TOP));
-        rp.topMargin = u(ROWS_TOP);
+        rp.topMargin = u(relaunchHome ? (rlShowHero ? 184 : 14) : ROWS_TOP);
         content.addView(rowsRv, rp);
 
         root.getViewTreeObserver().addOnGlobalFocusChangeListener(focusListener);
@@ -1318,18 +1326,20 @@ public class M3Home extends Activity {
                 }
                 loadContinue(gen, false);
                 if (relaunchHome) {
-                    // RELaunch layout: Pinned dock -> Continue watching -> All apps 6-across grid!
+                    // RELaunch layout: Pinned dock -> Continue watching -> All apps configurable grid!
                     addMany(gen, "All apps", M3Data.GRID, () -> {
                         List<Item> all = M3Data.apps(this);
                         List<Row> out = new ArrayList<>();
-                        for (int i = 0; i < all.size(); i += 6) {
+                        int maxRows = rlGridRows > 0 ? rlGridRows : 99;
+                        for (int i = 0, rNum = 0; i < all.size() && rNum < maxRows; i += rlGridCols, rNum++) {
                             Row r = new Row(i == 0 ? "All apps" : "", M3Data.GRID);
                             if (i == 0) r.note = "Hold OK to move or pin to dock";
-                            r.items = new ArrayList<>(all.subList(i, Math.min(all.size(), i + 6)));
+                            r.items = new ArrayList<>(all.subList(i, Math.min(all.size(), i + rlGridCols)));
                             out.add(r);
                         }
                         return out;
                     });
+                    main.postDelayed(this::focusDock, 180);
                     break;
                 }
                 if (xp) {                             // each can be hidden in Launcher settings
@@ -2023,12 +2033,27 @@ public class M3Home extends Activity {
         if (advanceMs > 0) main.postDelayed(heroAdvance, advanceMs);
     }
 
+    private void focusDock() {
+        RecyclerView.ViewHolder vh = rowsRv.findViewHolderForAdapterPosition(0);
+        if (vh instanceof RowsAdapter.Holder) {
+            RecyclerView cards = ((RowsAdapter.Holder) vh).cards;
+            if (cards.getChildCount() > 0 && cards.getChildAt(0).requestFocus()) return;
+            cards.post(() -> { if (cards.getChildCount() > 0) cards.getChildAt(0).requestFocus(); });
+            return;
+        }
+        rowsRv.postDelayed(() -> {
+            RecyclerView.ViewHolder v2 = rowsRv.findViewHolderForAdapterPosition(0);
+            if (v2 instanceof RowsAdapter.Holder && ((RowsAdapter.Holder) v2).cards.getChildCount() > 0) {
+                ((RowsAdapter.Holder) v2).cards.getChildAt(0).requestFocus();
+            }
+        }, 120);
+    }
+
     private void scrollTop() {
         snapTo(0);
         focusedRow = -1;
         if (relaunchHome) {
-            if (heroButtons.getVisibility() == View.VISIBLE) playBtn.requestFocus();
-            else if (!iconButtons.isEmpty()) iconButtons.get(iconButtons.size() - 1).requestFocus();
+            focusDock();
         } else {
             tabViews.get(tab).requestFocus();
         }
@@ -3122,8 +3147,7 @@ public class M3Home extends Activity {
         void set(int i, int n) {
             index = Math.max(0, i);
             count = n;
-            setVisibility(n > 1 ? VISIBLE : INVISIBLE);
-            invalidate();
+            setVisibility(GONE);
         }
 
         @Override protected void onDraw(Canvas c) {
@@ -3309,8 +3333,20 @@ public class M3Home extends Activity {
             case M3Data.CONTINUE: return new int[]{u(172), u(97)};
             case M3Data.LAND: return new int[]{u(160), u(160 * 9 / 16f + 44)};
             case M3Data.TITLE: return new int[]{u(184), u(184 * 9 / 16f)};
-            case M3Data.APP: return new int[]{u(124), u(70)};
-            case M3Data.GRID: return new int[]{u(134), u(76)};     // 6 cards and 5 gaps of 12: the page between its margins
+            case M3Data.APP: {
+                if (relaunchHome) {
+                    int w = (864 - (rlDockCols - 1) * 12) / rlDockCols;
+                    return new int[]{u(w), u(Math.round(w * 9f / 16f))};
+                }
+                return new int[]{u(124), u(70)};
+            }
+            case M3Data.GRID: {
+                if (relaunchHome) {
+                    int w = (864 - (rlGridCols - 1) * 12) / rlGridCols;
+                    return new int[]{u(w), u(Math.round(w * 9f / 16f))};
+                }
+                return new int[]{u(134), u(76)};     // 6 cards and 5 gaps of 12: the page between its margins
+            }
             case M3Data.GENRE: return new int[]{u(84), u(84 + 20)};
             case M3Data.CIRCLE: return new int[]{u(84), u(72 + 24)};
             case M3Data.FEATURE: return new int[]{u(300), u(169)};

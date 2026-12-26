@@ -39,7 +39,7 @@ import java.util.concurrent.Executors;
 public class M3Settings extends Activity {
 
     private static final int MAIN = 0, LIVE_APPS = 1, XPERIENCE = 2, TOP_LEFT = 3, ASSISTANT = 4, UPDATE = 5,
-            HOME_APPS = 6, WEATHER = 7, PANEL_APPS = 9, SEARCH_PAGE = 10;
+            HOME_APPS = 6, WEATHER = 7, PANEL_APPS = 9, SEARCH_PAGE = 10, THEME_EDITOR = 11;
     private static final int CAT_HOME = 0, CAT_LOOK = 1, CAT_APPS = 2, CAT_WEATHER = 3, CAT_SCREENSAVER = 4,
             CAT_QUICK = 5, CAT_SOURCES = 6, CAT_STORAGE = 7, CAT_SYSTEM = 8;
     private static final String[] CAT_NAMES = {"Home", "Look", "Apps", "Clock & Weather", "Screensaver", "Quick settings", "Sources & Live TV", "Storage", "System"};
@@ -484,12 +484,43 @@ public class M3Settings extends Activity {
         choice(R.drawable.m3_ic_tv, "Home screen layout", "M3 Expressive (tabbed For you / Movies / Shows / Live) or RELaunch (big clock header + dock + Continue watching + app grid).",
                 new String[]{"M3 Expressive", "RELaunch (Refreshed)"}, relaunch ? 1 : 0, i -> {
                     M3Data.setOpt(this, "home_relaunch", i == 1);
-                    renderHomePreview();
+                    selectCategory(CAT_LOOK, true);
                 });
-        boolean fullDef = getResources().getBoolean(R.bool.m3_hero_full_bleed);
-        choice(R.drawable.m3_ic_movie, "Top of Home", "Full-screen backdrop or rounded card.",
-                new String[]{"Full-screen backdrop", "Card"}, M3Data.opt(this, "hero_full", fullDef) ? 0 : 1,
-                i -> { M3Data.setOpt(this, "hero_full", i == 0); renderHomePreview(); });
+        if (relaunch) {
+            section("RELaunch Layout Options");
+            int dockCols = Math.max(4, Math.min(7, M3Data.optInt(this, "rl_dock_cols", 5)));
+            choice(R.drawable.m3_ic_apps, "Dock columns", "How many pinned apps fit across the RELaunch dock row.",
+                    new String[]{"4 apps", "5 apps", "6 apps", "7 apps"}, dockCols - 4, i -> {
+                        M3Data.setOpt(this, "rl_dock_cols", i + 4);
+                        renderHomePreview();
+                    });
+            int gridCols = Math.max(4, Math.min(6, M3Data.optInt(this, "rl_grid_cols", 5)));
+            choice(R.drawable.m3_ic_apps, "App grid columns", "How many apps per row in the All apps grid below Continue watching.",
+                    new String[]{"4 per row", "5 per row", "6 per row"}, gridCols - 4, i -> {
+                        M3Data.setOpt(this, "rl_grid_cols", i + 4);
+                        renderHomePreview();
+                    });
+            int gridRows = Math.max(0, Math.min(4, M3Data.optInt(this, "rl_grid_rows", 0)));
+            choice(R.drawable.m3_ic_move, "App grid rows", "Limit how many rows show in the All apps grid, or show all installed apps.",
+                    new String[]{"All rows", "1 row", "2 rows", "3 rows", "4 rows"}, gridRows, i -> {
+                        M3Data.setOpt(this, "rl_grid_rows", i);
+                        renderHomePreview();
+                    });
+            boolean[] rlHero = {M3Data.opt(this, "rl_hero", true)};
+            M3Switch rlHeroSw = new M3Switch(this, rlHero[0]);
+            row(R.drawable.m3_ic_movie, "Rotating suggestions above dock", null, rlHeroSw,
+                    "Shows rotating Cinemeta/Nuvio suggestions in the upper area above the dock.", () -> {
+                rlHero[0] = !rlHero[0];
+                M3Data.setOpt(this, "rl_hero", rlHero[0]);
+                rlHeroSw.set(rlHero[0]);
+                renderHomePreview();
+            }, null);
+        } else {
+            boolean fullDef = getResources().getBoolean(R.bool.m3_hero_full_bleed);
+            choice(R.drawable.m3_ic_movie, "Top of Home", "Full-screen backdrop or rounded card.",
+                    new String[]{"Full-screen backdrop", "Card"}, M3Data.opt(this, "hero_full", fullDef) ? 0 : 1,
+                    i -> { M3Data.setOpt(this, "hero_full", i == 0); renderHomePreview(); });
+        }
         choice(R.drawable.m3_ic_play, "Backdrop quality", "Sharp draws at full resolution; Balanced is faster on slower TVs.",
                 new String[]{"Sharp", "Balanced"}, M3Data.opt(this, "hero_sharp", true) ? 0 : 1,
                 i -> M3Data.setOpt(this, "hero_sharp", i == 0));
@@ -506,64 +537,10 @@ public class M3Settings extends Activity {
                     renderHomePreview();
                     paintNavPills();
                 });
-
-        // Custom Material 3 Theme builder (Primary, Secondary, Tertiary, Vibrancy, Surface tint)
-        section("Custom Material Theme");
-        int curP = M3Data.optInt(this, M3Style.KEY_CUST_P, 268);
-        int pIdx = Math.max(0, Math.min(23, Math.round(curP / 15f) % 24));
-        choice(R.drawable.m3_ic_tune, "Primary color", "Main accent for active pills, focus highlights, and hero play button. Changing switches to Custom.",
-                M3Style.HUE_NAMES, pIdx, i -> {
-                    M3Data.setOpt(this, M3Style.KEY_THEME, M3Style.THEME_CUSTOM);
-                    M3Data.setOpt(this, M3Style.KEY_CUST_P, i * 15);
-                    M3Style.applySavedTheme(this);
-                    renderHomePreview();
-                    paintNavPills();
-                });
-
-        String[] optHues = new String[25];
-        optHues[0] = "Auto-harmonize";
-        System.arraycopy(M3Style.HUE_NAMES, 0, optHues, 1, 24);
-        int curS = M3Data.optInt(this, M3Style.KEY_CUST_S, -1);
-        int sIdx = curS < 0 ? 0 : Math.max(1, Math.min(24, (Math.round(curS / 15f) % 24) + 1));
-        choice(R.drawable.m3_ic_tune, "Secondary color", "Companion hue for containers, buttons, and subtle outlines.",
-                optHues, sIdx, i -> {
-                    M3Data.setOpt(this, M3Style.KEY_THEME, M3Style.THEME_CUSTOM);
-                    M3Data.setOpt(this, M3Style.KEY_CUST_S, i == 0 ? -1 : (i - 1) * 15);
-                    M3Style.applySavedTheme(this);
-                    renderHomePreview();
-                    paintNavPills();
-                });
-
-        int curT = M3Data.optInt(this, M3Style.KEY_CUST_T, -1);
-        int tIdx = curT < 0 ? 0 : Math.max(1, Math.min(24, (Math.round(curT / 15f) % 24) + 1));
-        choice(R.drawable.m3_ic_tune, "Tertiary accent", "Pop accent color for badges, media cards, and highlights.",
-                optHues, tIdx, i -> {
-                    M3Data.setOpt(this, M3Style.KEY_THEME, M3Style.THEME_CUSTOM);
-                    M3Data.setOpt(this, M3Style.KEY_CUST_T, i == 0 ? -1 : (i - 1) * 15);
-                    M3Style.applySavedTheme(this);
-                    renderHomePreview();
-                    paintNavPills();
-                });
-
-        int chIdx = Math.max(0, Math.min(3, M3Data.optInt(this, M3Style.KEY_CUST_CHROMA, 2)));
-        choice(R.drawable.m3_ic_tune, "Color vibrancy", "How bold and saturated the Material 3 palette feels.",
-                new String[]{"Muted", "Balanced", "Vibrant", "Expressive"}, chIdx, i -> {
-                    M3Data.setOpt(this, M3Style.KEY_THEME, M3Style.THEME_CUSTOM);
-                    M3Data.setOpt(this, M3Style.KEY_CUST_CHROMA, i);
-                    M3Style.applySavedTheme(this);
-                    renderHomePreview();
-                    paintNavPills();
-                });
-
-        int tiIdx = Math.max(0, Math.min(2, M3Data.optInt(this, M3Style.KEY_CUST_TINT, 1)));
-        choice(R.drawable.m3_ic_tune, "Surface tint", "How much of your theme color blends into dark cards and backgrounds.",
-                new String[]{"Neutral", "Tinted", "Rich"}, tiIdx, i -> {
-                    M3Data.setOpt(this, M3Style.KEY_THEME, M3Style.THEME_CUSTOM);
-                    M3Data.setOpt(this, M3Style.KEY_CUST_TINT, i);
-                    M3Style.applySavedTheme(this);
-                    renderHomePreview();
-                    paintNavPills();
-                });
+        row(R.drawable.m3_ic_tune, "Custom Material 3 theme editor",
+                themeIdx == M3Style.THEME_CUSTOM ? "Active \u203a" : "Open \u203a",
+                "Open the full Material 3 theme studio with live Home + Quick Settings preview, color harmony, and custom Primary/Secondary/Tertiary colors.",
+                this::showThemeEditor, null);
 
         boolean[] pb = {M3Data.opt(this, "pure_black", false)};
         M3Switch pbSw = new M3Switch(this, pb[0]);
@@ -1090,9 +1067,8 @@ public class M3Settings extends Activity {
                 }
                 qsSelectedId = id;
                 qsMovingId = null;
-                renderQuickPreview(id);
+                renderQuickPreview("__actions__");
                 lockRightPaneFocus();
-                if (qsActionsBar != null && qsActionsBar.getChildCount() > 0) qsActionsBar.getChildAt(0).requestFocus();
             });
             tv.setOnLongClickListener(v -> {
                 qsSelectedId = id;
@@ -1219,7 +1195,10 @@ public class M3Settings extends Activity {
         }
 
         previewSlot.addView(wrap, new FrameLayout.LayoutParams(-1, -2));
-        if (toFocus != null) {
+        if ("__actions__".equals(focusTag) && qsActionsBar != null && qsActionsBar.getChildCount() > 0) {
+            View firstAction = qsActionsBar.getChildAt(0);
+            firstAction.post(firstAction::requestFocus);
+        } else if (toFocus != null) {
             View target = toFocus;
             target.post(target::requestFocus);
         }
@@ -1612,6 +1591,271 @@ public class M3Settings extends Activity {
         previewSlot.addView(wrap, new FrameLayout.LayoutParams(-2, -2));
     }
 
+
+    private void showThemeEditor() {
+        M3Data.setOpt(this, M3Style.KEY_THEME, M3Style.THEME_CUSTOM);
+        M3Style.applySavedTheme(this);
+        clear(THEME_EDITOR, "Material 3 Theme Studio", "Customize Primary, Secondary, Tertiary, Harmony, Vibrancy, and Surface tint with live Home + Quick Settings preview. Press Back to return to Look.");
+        renderThemeEditorPreview();
+
+        section("Quick Start");
+        String[] presetCopy = new String[M3Style.THEMES.length - 2];
+        for (int i = 1; i < M3Style.THEMES.length - 1; i++) presetCopy[i - 1] = M3Style.THEMES[i][0];
+        choice(R.drawable.m3_ic_tune, "Copy from preset", "Copies a curated multi-color Material 3 theme into your custom slots so you can tweak it.",
+                presetCopy, 0, i -> {
+                    String[] th = M3Style.THEMES[i + 1];
+                    M3Data.setOpt(this, M3Style.KEY_THEME, M3Style.THEME_CUSTOM);
+                    M3Data.setOpt(this, M3Style.KEY_CUST_P, Integer.parseInt(th[1]));
+                    M3Data.setOpt(this, M3Style.KEY_CUST_S, Integer.parseInt(th[2]));
+                    M3Data.setOpt(this, M3Style.KEY_CUST_T, Integer.parseInt(th[3]));
+                    M3Style.applySavedTheme(this);
+                    showThemeEditor();
+                    status.setText("Copied " + th[0] + " into Custom theme.");
+                });
+        row(R.drawable.m3_ic_quick, "Randomize harmonious theme", "Generate",
+                "Creates a fresh balanced 3-color Material 3 Expressive palette automatically.", () -> {
+            java.util.Random rng = new java.util.Random();
+            int p = rng.nextInt(24) * 15;
+            int harm = rng.nextInt(4);
+            M3Data.setOpt(this, M3Style.KEY_THEME, M3Style.THEME_CUSTOM);
+            M3Data.setOpt(this, M3Style.KEY_CUST_P, p);
+            M3Data.setOpt(this, M3Style.KEY_CUST_S, -1);
+            M3Data.setOpt(this, M3Style.KEY_CUST_T, -1);
+            M3Data.setOpt(this, M3Style.KEY_CUST_HARMONY, harm);
+            M3Style.applySavedTheme(this);
+            showThemeEditor();
+            status.setText("Generated a new harmonious Material 3 theme.");
+        }, null);
+
+        section("Color Roles");
+        int curP = M3Data.optInt(this, M3Style.KEY_CUST_P, 268);
+        int pIdx = Math.max(0, Math.min(23, Math.round(curP / 15f) % 24));
+        choice(R.drawable.m3_ic_tune, "Primary color", "Signature accent for active pills, hero play button, and focus highlights.",
+                M3Style.HUE_NAMES, pIdx, i -> {
+                    M3Data.setOpt(this, M3Style.KEY_THEME, M3Style.THEME_CUSTOM);
+                    M3Data.setOpt(this, M3Style.KEY_CUST_P, i * 15);
+                    M3Style.applySavedTheme(this);
+                    renderThemeEditorPreview();
+                    paintNavPills();
+                });
+
+        int harmIdx = Math.max(0, Math.min(4, M3Data.optInt(this, M3Style.KEY_CUST_HARMONY, 1)));
+        choice(R.drawable.m3_ic_tune, "Color harmony", "Auto-pairing rule for Secondary and Tertiary when set to Auto.",
+                new String[]{"Analogous", "Triadic", "Complementary", "Split-Complementary", "Monochrome"}, harmIdx, i -> {
+                    M3Data.setOpt(this, M3Style.KEY_THEME, M3Style.THEME_CUSTOM);
+                    M3Data.setOpt(this, M3Style.KEY_CUST_HARMONY, i);
+                    M3Style.applySavedTheme(this);
+                    renderThemeEditorPreview();
+                    paintNavPills();
+                });
+
+        String[] optHues = new String[25];
+        optHues[0] = "Auto (Harmony)";
+        System.arraycopy(M3Style.HUE_NAMES, 0, optHues, 1, 24);
+        int curS = M3Data.optInt(this, M3Style.KEY_CUST_S, -1);
+        int sIdx = curS < 0 ? 0 : Math.max(1, Math.min(24, (Math.round(curS / 15f) % 24) + 1));
+        choice(R.drawable.m3_ic_tune, "Secondary color", "Companion hue for containers, buttons, and subtle card borders.",
+                optHues, sIdx, i -> {
+                    M3Data.setOpt(this, M3Style.KEY_THEME, M3Style.THEME_CUSTOM);
+                    M3Data.setOpt(this, M3Style.KEY_CUST_S, i == 0 ? -1 : (i - 1) * 15);
+                    M3Style.applySavedTheme(this);
+                    renderThemeEditorPreview();
+                    paintNavPills();
+                });
+
+        int curT = M3Data.optInt(this, M3Style.KEY_CUST_T, -1);
+        int tIdx = curT < 0 ? 0 : Math.max(1, Math.min(24, (Math.round(curT / 15f) % 24) + 1));
+        choice(R.drawable.m3_ic_tune, "Tertiary accent", "Pop accent color for badges, media cards, and special highlights.",
+                optHues, tIdx, i -> {
+                    M3Data.setOpt(this, M3Style.KEY_THEME, M3Style.THEME_CUSTOM);
+                    M3Data.setOpt(this, M3Style.KEY_CUST_T, i == 0 ? -1 : (i - 1) * 15);
+                    M3Style.applySavedTheme(this);
+                    renderThemeEditorPreview();
+                    paintNavPills();
+                });
+
+        section("Tone & Surfaces");
+        int chIdx = Math.max(0, Math.min(3, M3Data.optInt(this, M3Style.KEY_CUST_CHROMA, 2)));
+        choice(R.drawable.m3_ic_tune, "Color vibrancy", "Controls saturation across all Material 3 roles.",
+                new String[]{"Muted", "Balanced", "Vibrant", "Expressive"}, chIdx, i -> {
+                    M3Data.setOpt(this, M3Style.KEY_THEME, M3Style.THEME_CUSTOM);
+                    M3Data.setOpt(this, M3Style.KEY_CUST_CHROMA, i);
+                    M3Style.applySavedTheme(this);
+                    renderThemeEditorPreview();
+                    paintNavPills();
+                });
+
+        int tiIdx = Math.max(0, Math.min(2, M3Data.optInt(this, M3Style.KEY_CUST_TINT, 1)));
+        choice(R.drawable.m3_ic_tune, "Surface tint", "How strongly your theme color tints dark cards and panels.",
+                new String[]{"Neutral", "Tinted", "Rich"}, tiIdx, i -> {
+                    M3Data.setOpt(this, M3Style.KEY_THEME, M3Style.THEME_CUSTOM);
+                    M3Data.setOpt(this, M3Style.KEY_CUST_TINT, i);
+                    M3Style.applySavedTheme(this);
+                    renderThemeEditorPreview();
+                    paintNavPills();
+                });
+
+        boolean[] pb = {M3Data.opt(this, "pure_black", false)};
+        M3Switch pbSw = new M3Switch(this, pb[0]);
+        row(R.drawable.m3_ic_tune, "Pure OLED black background", null, pbSw,
+                "Pure #000000 backdrop behind cards instead of a tinted dark surface.", () -> {
+            pb[0] = !pb[0];
+            M3Data.setOpt(this, "pure_black", pb[0]);
+            pbSw.set(pb[0]);
+            M3Style.applySavedTheme(this);
+            renderThemeEditorPreview();
+        }, null);
+
+        rows.round();
+        lockRightPaneFocus();
+        focusRow(0);
+    }
+
+    private void renderThemeEditorPreview() {
+        if (previewSlot == null) return;
+        previewSlot.removeAllViews();
+        previewSlot.setVisibility(View.VISIBLE);
+
+        LinearLayout wrap = new LinearLayout(this);
+        wrap.setOrientation(LinearLayout.VERTICAL);
+
+        // Side-by-side live preview: Mini Home card (left) + Mini Quick Settings card (right)
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+
+        // Left: Mini Home
+        FrameLayout homeBox = new FrameLayout(this);
+        android.graphics.drawable.GradientDrawable hbg = M3Style.round(M3Style.pureBlack ? 0xFF000000 : M3Style.surface, 16);
+        hbg.setStroke(u(1.4f), M3Style.withAlpha(M3Style.outline, .55f));
+        homeBox.setBackground(hbg);
+        homeBox.setClipToOutline(true);
+        View hGrad = new View(this);
+        hGrad.setBackground(new android.graphics.drawable.GradientDrawable(
+                android.graphics.drawable.GradientDrawable.Orientation.TL_BR,
+                new int[]{M3Style.withAlpha(M3Style.primary, .44f), M3Style.withAlpha(M3Style.tertiary, .28f), 0x00000000}));
+        homeBox.addView(hGrad, new FrameLayout.LayoutParams(-1, u(76)));
+
+        LinearLayout hTop = new LinearLayout(this);
+        TextView pPill = text(7, M3Style.flex(700, 100), M3Style.onPrimary);
+        pPill.setText("For you");
+        pPill.setPadding(u(7), u(2), u(7), u(2));
+        pPill.setBackground(M3Style.round(M3Style.primary, 99));
+        hTop.addView(pPill);
+        TextView tPill = text(7, M3Style.flex(700, 100), M3Style.tertiaryContainer);
+        tPill.setText("Suggested");
+        tPill.setPadding(u(7), u(2), u(7), u(2));
+        tPill.setBackground(M3Style.round(M3Style.tertiary, 99));
+        LinearLayout.LayoutParams tp2 = new LinearLayout.LayoutParams(-2, -2);
+        tp2.leftMargin = u(5);
+        hTop.addView(tPill, tp2);
+        FrameLayout.LayoutParams htp = new FrameLayout.LayoutParams(-1, -2, Gravity.TOP);
+        htp.setMargins(u(10), u(10), u(10), 0);
+        homeBox.addView(hTop, htp);
+
+        TextView hTitle = text(13, M3Style.flex(900, 118), M3Style.onSurface);
+        hTitle.setText("Home Preview");
+        FrameLayout.LayoutParams hlp = new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.START);
+        hlp.setMargins(u(12), u(38), 0, 0);
+        homeBox.addView(hTitle, hlp);
+
+        LinearLayout hCards = new LinearLayout(this);
+        for (int i = 0; i < 3; i++) {
+            View c = new View(this);
+            android.graphics.drawable.GradientDrawable cg = M3Style.round(i == 0 ? M3Style.primaryContainer : M3Style.surfaceHigh, 8);
+            if (i == 0) cg.setStroke(u(1.2f), M3Style.primary);
+            c.setBackground(cg);
+            LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(0, u(38), 1);
+            if (i > 0) clp.leftMargin = u(6);
+            hCards.addView(c, clp);
+        }
+        FrameLayout.LayoutParams hcp = new FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM);
+        hcp.setMargins(u(10), 0, u(10), u(10));
+        homeBox.addView(hCards, hcp);
+        row.addView(homeBox, new LinearLayout.LayoutParams(u(230), u(132)));
+
+        // Right: Mini Quick Settings panel
+        LinearLayout qsBox = new LinearLayout(this);
+        qsBox.setOrientation(LinearLayout.VERTICAL);
+        qsBox.setPadding(u(10), u(10), u(10), u(10));
+        android.graphics.drawable.GradientDrawable qbg = M3Style.round(M3Style.surfaceContainer, 16);
+        qbg.setStroke(u(1.4f), M3Style.withAlpha(M3Style.outline, .55f));
+        qsBox.setBackground(qbg);
+
+        TextView qHead = text(10, M3Style.flex(850, 110), M3Style.onSurface);
+        qHead.setText("Quick Settings");
+        qsBox.addView(qHead);
+
+        LinearLayout qRow1 = new LinearLayout(this);
+        TextView qVol = text(7.5f, M3Style.flex(700, 100), M3Style.onPrimary);
+        qVol.setText("Volume");
+        qVol.setGravity(Gravity.CENTER);
+        qVol.setBackground(M3Style.round(M3Style.primary, 99));
+        TextView qDim = text(7.5f, M3Style.flex(700, 100), M3Style.onSecondaryContainer);
+        qDim.setText("Dimmer");
+        qDim.setGravity(Gravity.CENTER);
+        qDim.setBackground(M3Style.round(M3Style.secondaryContainer, 99));
+        qRow1.addView(qVol, new LinearLayout.LayoutParams(0, u(24), 1));
+        LinearLayout.LayoutParams q2 = new LinearLayout.LayoutParams(0, u(24), 1);
+        q2.leftMargin = u(5);
+        qRow1.addView(qDim, q2);
+        LinearLayout.LayoutParams qr1 = new LinearLayout.LayoutParams(-1, -2);
+        qr1.topMargin = u(8);
+        qsBox.addView(qRow1, qr1);
+
+        LinearLayout qRow2 = new LinearLayout(this);
+        TextView qNet = text(7.5f, M3Style.flex(650, 100), M3Style.onSurface);
+        qNet.setText("Wi-Fi");
+        qNet.setGravity(Gravity.CENTER);
+        qNet.setBackground(M3Style.round(M3Style.surfaceHighest, 99));
+        TextView qAcc = text(7.5f, M3Style.flex(700, 100), M3Style.tertiaryContainer);
+        qAcc.setText("Accent");
+        qAcc.setGravity(Gravity.CENTER);
+        qAcc.setBackground(M3Style.round(M3Style.tertiary, 99));
+        qRow2.addView(qNet, new LinearLayout.LayoutParams(0, u(24), 1));
+        LinearLayout.LayoutParams q4 = new LinearLayout.LayoutParams(0, u(24), 1);
+        q4.leftMargin = u(5);
+        qRow2.addView(qAcc, q4);
+        LinearLayout.LayoutParams qr2 = new LinearLayout.LayoutParams(-1, -2);
+        qr2.topMargin = u(6);
+        qsBox.addView(qRow2, qr2);
+
+        TextView qFoot = text(7.5f, M3Style.flex(700, 100), M3Style.onSecondaryContainer);
+        qFoot.setText("Launcher");
+        qFoot.setGravity(Gravity.CENTER);
+        qFoot.setBackground(M3Style.round(M3Style.secondaryContainer, 99));
+        LinearLayout.LayoutParams qfp = new LinearLayout.LayoutParams(-1, u(22));
+        qfp.topMargin = u(10);
+        qsBox.addView(qFoot, qfp);
+
+        LinearLayout.LayoutParams qbp = new LinearLayout.LayoutParams(u(182), u(132));
+        qbp.leftMargin = u(10);
+        row.addView(qsBox, qbp);
+        wrap.addView(row);
+
+        // Live 4-color Material 3 swatch strip with live hex codes
+        LinearLayout swatches = new LinearLayout(this);
+        swatches.setOrientation(LinearLayout.HORIZONTAL);
+        String[] labels = {"Primary", "Secondary", "Tertiary", "Surface"};
+        int[] fills = {M3Style.primary, M3Style.secondaryContainer, M3Style.tertiary, M3Style.surfaceContainer};
+        int[] fgs = {M3Style.onPrimary, M3Style.onSecondaryContainer, M3Style.tertiaryContainer, M3Style.onSurface};
+        for (int i = 0; i < 4; i++) {
+            String hex = String.format(java.util.Locale.ROOT, "#%06X", fills[i] & 0xFFFFFF);
+            TextView sw = text(8, M3Style.flex(700, 100), fgs[i]);
+            sw.setText(labels[i] + "  " + hex);
+            sw.setGravity(Gravity.CENTER);
+            android.graphics.drawable.GradientDrawable sg = M3Style.round(fills[i], 99);
+            if (i == 3) sg.setStroke(u(1f), M3Style.outline);
+            sw.setBackground(sg);
+            LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(0, u(24), 1);
+            if (i > 0) slp.leftMargin = u(6);
+            swatches.addView(sw, slp);
+        }
+        LinearLayout.LayoutParams swp = new LinearLayout.LayoutParams(u(422), -2);
+        swp.topMargin = u(8);
+        wrap.addView(swatches, swp);
+
+        previewSlot.addView(wrap, new FrameLayout.LayoutParams(-2, -2));
+    }
 
     private void updateRow(String name, String value) {
         row(R.drawable.m3_ic_info, name, value, "Looks on GitHub for a newer M3 Home, and offers to install it.",

@@ -42,7 +42,8 @@ public final class M3Style {
 
     public static final String KEY_THEME = "theme_id", KEY_CUST_P = "cust_primary_h",
             KEY_CUST_S = "cust_secondary_h", KEY_CUST_T = "cust_tertiary_h",
-            KEY_CUST_CHROMA = "cust_chroma", KEY_CUST_TINT = "cust_tint";
+            KEY_CUST_CHROMA = "cust_chroma", KEY_CUST_TINT = "cust_tint",
+            KEY_CUST_HARMONY = "cust_harmony";
     public static final int THEME_DYNAMIC = 0, THEME_CUSTOM = 9;
 
     /** Curated multi-color Material 3 Expressive themes: {name, primaryH, secondaryH, tertiaryH, chroma%, surfTint%}. */
@@ -96,10 +97,13 @@ public final class M3Style {
         if (tid == THEME_DYNAMIC) return false;
         if (tid == THEME_CUSTOM) {
             float p = M3Data.optInt(c, KEY_CUST_P, 268);
+            int harm = M3Data.optInt(c, KEY_CUST_HARMONY, 1); // 0 Analogous, 1 Triadic, 2 Complementary, 3 Split-Comp, 4 Mono
+            float autoSOff = harm == 0 ? 28f : harm == 1 ? 36f : harm == 2 ? 20f : harm == 3 ? 150f : 0f;
+            float autoTOff = harm == 0 ? 58f : harm == 1 ? 132f : harm == 2 ? 180f : harm == 3 ? 210f : 12f;
             int sRaw = M3Data.optInt(c, KEY_CUST_S, -1);
             int tRaw = M3Data.optInt(c, KEY_CUST_T, -1);
-            float s = sRaw < 0 ? (p + 34f) % 360f : sRaw;
-            float t = tRaw < 0 ? (p + 132f) % 360f : tRaw;
+            float s = sRaw < 0 ? (p + autoSOff) % 360f : sRaw;
+            float t = tRaw < 0 ? (p + autoTOff) % 360f : tRaw;
             int chIdx = M3Data.optInt(c, KEY_CUST_CHROMA, 2);
             float chroma = chIdx == 0 ? 0.78f : chIdx == 1 ? 1.0f : chIdx == 3 ? 1.36f : 1.18f;
             int tiIdx = M3Data.optInt(c, KEY_CUST_TINT, 1);

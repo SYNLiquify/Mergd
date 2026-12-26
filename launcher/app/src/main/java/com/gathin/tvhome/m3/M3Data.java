@@ -1119,7 +1119,7 @@ public final class M3Data {
     private static final String CINEMETA = "https://v3-cinemeta.strem.io/catalog/%s/top.json";
     private static final long CINEMETA_TTL = 6 * 60 * 60 * 1000L;
     private static final String SUGGEST_PREFS = "m3_suggestions";
-    private static final int SUGGEST_PER_KIND = 10;
+    private static final int SUGGEST_PER_KIND = 20;
 
     /**
      * Daily rotating movie and series suggestions from Cinemeta (Nuvio's default catalog),
@@ -1158,21 +1158,37 @@ public final class M3Data {
                 if (i < s.size()) picked.add(s.get(i));
             }
             Set<String> todayKeys = new java.util.LinkedHashSet<>();
-            for (Item it : picked) todayKeys.add(suggestKey(it));
+            Set<String> newUrls = new java.util.LinkedHashSet<>();
+            for (Item it : picked) {
+                todayKeys.add(suggestKey(it));
+                if (it.backdrop != null) newUrls.add(it.backdrop);
+                if (it.logo != null) newUrls.add(it.logo);
+            }
+            Set<String> oldUrls = splitLines(state.getString("pool_urls", ""));
+            oldUrls.removeAll(newUrls);
+            if (!oldUrls.isEmpty()) M3Images.evictUrls(c, oldUrls);
             if (restarted[0]) seen = new HashSet<>(yesterday);
             seen.addAll(todayKeys);
             state.edit().putLong("day", day)
                     .putString("today", android.text.TextUtils.join("\n", todayKeys))
                     .putString("seen", android.text.TextUtils.join("\n", seen))
+                    .putString("pool_urls", android.text.TextUtils.join("\n", newUrls))
                     .apply();
         }
-        if (watchingTitles == null || watchingTitles.isEmpty()) return picked;
-        List<Item> filtered = new ArrayList<>(picked.size());
-        for (Item it : picked) {
-            String t = it.title == null ? "" : it.title.trim().toLowerCase(Locale.ROOT);
-            if (!watchingTitles.contains(t)) filtered.add(it);
+        List<Item> result;
+        if (watchingTitles == null || watchingTitles.isEmpty()) {
+            result = new ArrayList<>(picked);
+        } else {
+            List<Item> filtered = new ArrayList<>(picked.size());
+            for (Item it : picked) {
+                String t = it.title == null ? "" : it.title.trim().toLowerCase(Locale.ROOT);
+                if (!watchingTitles.contains(t)) filtered.add(it);
+            }
+            result = filtered.isEmpty() ? new ArrayList<>(picked) : filtered;
         }
-        return filtered.isEmpty() ? picked : filtered;
+        // Randomly cycle through the expanded pool each session
+        java.util.Collections.shuffle(result, new java.util.Random());
+        return result;
     }
 
     private static String fetchCinemeta(Context c, String type) {

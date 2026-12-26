@@ -79,6 +79,41 @@ public final class M3Images {
         clearCatalogCache(c);
     }
 
+    /** Deletes RAM and disk-cached images for URLs that have rotated out of the active suggestion pool. */
+    public static void evictUrls(Context c, java.util.Set<String> urls) {
+        if (urls == null || urls.isEmpty()) return;
+        java.util.Map<String, Bitmap> snap = MEM.snapshot();
+        for (String key : snap.keySet()) {
+            for (String u : urls) {
+                if (key.startsWith(u)) { MEM.remove(key); break; }
+            }
+        }
+        if (lastFullKey != null) {
+            for (String u : urls) {
+                if (lastFullKey.startsWith(u)) { lastFull = null; lastFullKey = null; break; }
+            }
+        }
+        M3Work.run(M3Work.IMAGES, () -> {
+            File httpDir = new File(c.getCacheDir(), "http");
+            File[] files = httpDir.listFiles();
+            if (files == null) return;
+            for (File f : files) {
+                String name = f.getName();
+                if (!name.endsWith(".0")) continue;
+                try (java.io.BufferedReader br = new java.io.BufferedReader(new java.io.FileReader(f))) {
+                    String line = br.readLine();
+                    if (line != null && urls.contains(line.trim())) {
+                        String base = name.substring(0, name.length() - 2);
+                        //noinspection ResultOfMethodCallIgnored
+                        f.delete();
+                        //noinspection ResultOfMethodCallIgnored
+                        new File(httpDir, base + ".1").delete();
+                    }
+                } catch (Exception ignored) { }
+            }
+        });
+    }
+
     private static long dirSize(File f) {
         if (f == null || !f.exists()) return 0;
         if (f.isFile()) return f.length();
