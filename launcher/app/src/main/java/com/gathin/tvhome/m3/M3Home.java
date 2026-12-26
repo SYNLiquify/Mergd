@@ -638,7 +638,7 @@ public class M3Home extends Activity {
             addTopButton(top, R.drawable.m3_ic_search, this::openSearch);
             micShown = M3Assistant.showMic(this);
             if (micShown) addTopButton(top, R.drawable.m3_ic_mic, () -> assist(false)).setContentDescription("Google Assistant");
-            addTopButton(top, R.drawable.m3_ic_settings, this::showSettingsMenu);
+            addTopButton(top, R.drawable.m3_ic_settings, () -> startActivity(new Intent(this, M3Settings.class)));
             tabBar.setVisibility(View.GONE);
         } else {
             top.addView(inputsBtn, new LinearLayout.LayoutParams(u(40), u(40)));
@@ -656,7 +656,7 @@ public class M3Home extends Activity {
             top.addView(clock, cp);
             micShown = M3Assistant.showMic(this);         // Launcher settings > Google Assistant
             if (micShown) addTopButton(top, R.drawable.m3_ic_mic, () -> assist(false)).setContentDescription("Google Assistant");
-            addTopButton(top, R.drawable.m3_ic_settings, this::showSettingsMenu);
+            addTopButton(top, R.drawable.m3_ic_settings, () -> startActivity(new Intent(this, M3Settings.class)));
         }
         // The top bar's ends are walls, like a row's: Right from settings and Left from Inputs stay put.
         View gear = iconButtons.get(iconButtons.size() - 1);
