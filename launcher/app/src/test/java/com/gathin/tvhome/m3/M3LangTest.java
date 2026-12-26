@@ -90,6 +90,7 @@ public class M3LangTest {
             String help = M3Lang.t("You have M3 Home {0}. Updates come from its releases on GitHub. Your settings stay.", "2.0.0");
             assertFalse(help.contains("You have M3 Home"));
             assertTrue(help.contains("2.0.0"));
+            assertEquals(help, M3Lang.t(help));
 
             String once = M3Lang.t("Version {0} is out.", "2.0.0");
             assertFalse(once.contains("Version "));

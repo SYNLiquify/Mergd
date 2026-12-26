@@ -2546,9 +2546,8 @@ public class M3Settings extends Activity {
     /** found: towns to pick from after a search, or null. */
     private void showWeather(List<M3Weather.Place> found) {
         boolean on = M3Weather.on(this);
-        clear(WEATHER, "Weather", (on ? "Showing the weather for " + M3Weather.place(this) + ".\n\n" : "")
-                + "Type your town, then pick it from the list. Your town goes to Open-Meteo.com, a free weather service, "
-                + "which M3 Home asks about once an hour while Home is on screen. Nothing else is sent.");
+        clear(WEATHER, "Weather", (on ? M3Lang.t("Showing the weather for {0}.", M3Weather.place(this)) + "\n\n" : "")
+                + M3Lang.t("Type your town, then pick it from the list. Your town goes to Open-Meteo.com, a free weather service, which M3 Home asks about once an hour while Home is on screen. Nothing else is sent."));
         EditText field = field(on ? "Another town" : "Your town", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_WORDS);
         Runnable search = () -> {
             String q = field.getText().toString().trim();
