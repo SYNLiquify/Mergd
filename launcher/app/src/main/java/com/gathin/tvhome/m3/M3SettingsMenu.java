@@ -79,7 +79,7 @@ public final class M3SettingsMenu extends Activity {
         list.setClipToPadding(false);                 // a focused row grows into the padding: keep its round ends
         list.setBackground(M3Style.round(M3Style.surfaceHigh, 22));
         TextView head = text(a, 10, M3Style.flex(650, 100));
-        head.setText("Settings");
+        head.setText(M3Lang.t("Settings"));
         head.setTextColor(M3Style.onSurfaceVar);
         head.setPadding(M3Style.u(12), 0, 0, M3Style.u(8));
         list.addView(head);
@@ -99,12 +99,12 @@ public final class M3SettingsMenu extends Activity {
         ic.setImageResource(icon);
         row.addView(ic, new LinearLayout.LayoutParams(M3Style.u(14), M3Style.u(14)));
         TextView name = text(a, 12, M3Style.flex(680, 100));
-        name.setText(label);
+        name.setText(M3Lang.t(label));
         LinearLayout.LayoutParams np = new LinearLayout.LayoutParams(0, -2, 1);
         np.leftMargin = M3Style.u(10);
         row.addView(name, np);
         TextView st = text(a, 9, M3Style.flex(520, 100));
-        if (note != null) st.setText(note);
+        if (note != null) st.setText(M3Lang.t(note));
         row.addView(st);
         Runnable paint = () -> {
             boolean f = row.isFocused();

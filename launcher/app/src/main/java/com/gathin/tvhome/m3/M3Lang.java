@@ -63,6 +63,8 @@ public final class M3Lang {
         return tag == null || tag.isEmpty() || "en".equalsIgnoreCase(tag);
     }
 
+    private static final String ASSET_DIR = "lang";
+
     private static File dir(Context c) {
         return new File(c.getFilesDir(), "languages");
     }
@@ -71,12 +73,31 @@ public final class M3Lang {
         return new File(dir(c), tag + ".json");
     }
 
+    private static boolean hasAsset(Context c, String tag) {
+        if (builtIn(tag)) return false;
+        try {
+            String[] list = c.getAssets().list(ASSET_DIR);
+            if (list == null) return false;
+            String want = tag + ".json";
+            for (String n : list) if (want.equals(n)) return true;
+        } catch (IOException ignored) { }
+        return false;
+    }
+
     public static boolean installed(Context c, String tag) {
-        return builtIn(tag) || file(c, tag).isFile();
+        return builtIn(tag) || file(c, tag).isFile() || hasAsset(c, tag);
     }
 
     public static Set<String> installedTags(Context c) {
         Set<String> out = new LinkedHashSet<>();
+        try {
+            String[] bundled = c.getAssets().list(ASSET_DIR);
+            if (bundled != null) {
+                for (String n : bundled) {
+                    if (n.endsWith(".json")) out.add(n.substring(0, n.length() - 5));
+                }
+            }
+        } catch (IOException ignored) { }
         File[] files = dir(c).listFiles();
         if (files != null) {
             for (File f : files) {
@@ -186,6 +207,16 @@ public final class M3Lang {
         return english;
     }
 
+    /** Translates a template string and substitutes {0}, {1}, ... placeholders cleanly without String.format pitfalls. */
+    public static String t(String template, Object... args) {
+        String out = t(template);
+        if (out == null || args == null) return out;
+        for (int i = 0; i < args.length; i++) {
+            out = out.replace("{" + i + "}", String.valueOf(args[i]));
+        }
+        return out;
+    }
+
     public static boolean delete(Context c, String tag) {
         if (builtIn(tag)) return false;
         synchronized (CACHE) { CACHE.remove(tag); }
@@ -209,28 +240,76 @@ public final class M3Lang {
                 if (json == null || json.isEmpty()) throw new IOException("Pack not found: " + tag);
                 JSONObject obj = new JSONObject(json);
                 if (obj.length() == 0) throw new IOException("Empty pack: " + tag);
-                File d = dir(ctx);
-                if (!d.isDirectory() && !d.mkdirs()) throw new IOException("Cannot create " + d);
-                File tmp = new File(d, tag + ".json.tmp");
-                try {
-                    try (FileOutputStream out = new FileOutputStream(tmp)) {
-                        out.write(json.getBytes(StandardCharsets.UTF_8));
+                int remoteVer = packVersion(obj);
+                int bundledVer = hasAsset(ctx, tag) ? readAssetVersion(ctx, tag) : 0;
+                if (bundledVer > 0 && remoteVer <= bundledVer) {
+                    // Bundled pack is already equal or newer than remote (prevents stale remote from overwriting clean bundled pack)
+                    synchronized (CACHE) { CACHE.remove(tag); }
+                    if (load(ctx, tag) != null) ok = true;
+                } else {
+                    File d = dir(ctx);
+                    if (!d.isDirectory() && !d.mkdirs()) throw new IOException("Cannot create " + d);
+                    File tmp = new File(d, tag + ".json.tmp");
+                    try {
+                        try (FileOutputStream out = new FileOutputStream(tmp)) {
+                            out.write(json.getBytes(StandardCharsets.UTF_8));
+                        }
+                        if (!tmp.renameTo(file(ctx, tag))) throw new IOException("Cannot save " + tag);
+                        tmp = null;
+                    } finally {
+                        if (tmp != null) //noinspection ResultOfMethodCallIgnored
+                            tmp.delete();
                     }
-                    if (!tmp.renameTo(file(ctx, tag))) throw new IOException("Cannot save " + tag);
-                    tmp = null;
-                } finally {
-                    if (tmp != null) //noinspection ResultOfMethodCallIgnored
-                        tmp.delete();
+                    synchronized (CACHE) { CACHE.remove(tag); }
+                    load(ctx, tag);
+                    ok = true;
                 }
-                synchronized (CACHE) { CACHE.remove(tag); }
-                load(ctx, tag);
-                ok = true;
             } catch (Exception e) {
                 Log.w(TAG, "install " + tag + ": " + e);
+                if (hasAsset(ctx, tag) && load(ctx, tag) != null) ok = true;
             }
             boolean res = ok;
             if (done != null) new Handler(Looper.getMainLooper()).post(() -> done.accept(res));
         });
+    }
+
+    private static final String KEY_PACK_VERSION = "_pack_version";
+
+    static int packVersion(JSONObject obj) {
+        if (obj == null) return 0;
+        String raw = obj.optString(KEY_PACK_VERSION, "");
+        if (raw.isEmpty()) return 1; // legacy unversioned pack
+        try {
+            return Math.max(1, Integer.parseInt(raw.trim()));
+        } catch (NumberFormatException e) {
+            return 1;
+        }
+    }
+
+    private static int readAssetVersion(Context c, String tag) {
+        try (InputStream in = c.getAssets().open(ASSET_DIR + "/" + tag + ".json")) {
+            return packVersion(new JSONObject(readUtf8(in)));
+        } catch (Exception ignored) {
+            return 0;
+        }
+    }
+
+    private static String readUtf8(InputStream in) throws IOException {
+        ByteArrayOutputStream baos = new ByteArrayOutputStream();
+        byte[] buf = new byte[8192];
+        for (int n; (n = in.read(buf)) > 0; ) baos.write(buf, 0, n);
+        return baos.toString("UTF-8");
+    }
+
+    static Map<String, String> parseTranslations(JSONObject obj) {
+        Map<String, String> map = new HashMap<>();
+        for (Iterator<String> it = obj.keys(); it.hasNext(); ) {
+            String k = it.next();
+            if (k.startsWith("_")) continue; // strip metadata markers like _pack_version
+            String v = obj.optString(k, "");
+            if (!v.isEmpty()) map.put(k, v);
+        }
+        return map;
     }
 
     private static Map<String, String> load(Context c, String tag) {
@@ -238,25 +317,34 @@ public final class M3Lang {
             Map<String, String> hit = CACHE.get(tag);
             if (hit != null) return hit;
         }
+        JSONObject fileObj = null;
         File f = file(c, tag);
-        if (!f.isFile()) return null;
-        try (InputStream in = new FileInputStream(f)) {
-            ByteArrayOutputStream baos = new ByteArrayOutputStream();
-            byte[] buf = new byte[8192];
-            for (int n; (n = in.read(buf)) > 0; ) baos.write(buf, 0, n);
-            JSONObject obj = new JSONObject(baos.toString("UTF-8"));
-            Map<String, String> map = new HashMap<>();
-            for (Iterator<String> it = obj.keys(); it.hasNext(); ) {
-                String k = it.next();
-                String v = obj.optString(k, "");
-                if (!v.isEmpty()) map.put(k, v);
+        if (f.isFile()) {
+            try (InputStream in = new FileInputStream(f)) {
+                fileObj = new JSONObject(readUtf8(in));
+            } catch (Exception e) {
+                Log.w(TAG, "load file " + tag + ": " + e);
             }
-            synchronized (CACHE) { CACHE.put(tag, map); }
-            return map;
-        } catch (Exception e) {
-            Log.w(TAG, "load " + tag + ": " + e);
-            return null;
         }
+        JSONObject assetObj = null;
+        if (hasAsset(c, tag)) {
+            try (InputStream in = c.getAssets().open(ASSET_DIR + "/" + tag + ".json")) {
+                assetObj = new JSONObject(readUtf8(in));
+            } catch (Exception e) {
+                Log.w(TAG, "load asset " + tag + ": " + e);
+            }
+        }
+        JSONObject chosen;
+        if (fileObj != null && assetObj != null) {
+            // Higher _pack_version wins; on tie, bundled asset wins so stale remote/on-disk v1 never shadows v2
+            chosen = packVersion(fileObj) > packVersion(assetObj) ? fileObj : assetObj;
+        } else {
+            chosen = fileObj != null ? fileObj : assetObj;
+        }
+        if (chosen == null) return null;
+        Map<String, String> map = parseTranslations(chosen);
+        synchronized (CACHE) { CACHE.put(tag, map); }
+        return map;
     }
 
     private static String fetch(String url) throws IOException {

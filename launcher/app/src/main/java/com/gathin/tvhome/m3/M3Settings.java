@@ -107,7 +107,7 @@ public class M3Settings extends Activity {
             qsMovingId = null;
             renderQuickPreview(qsSelectedId);
             lockRightPaneFocus();
-            status.setText("Placed.");
+            status.setText(M3Lang.t("Placed."));
             return;
         }
         if (page != MAIN) {
@@ -384,7 +384,7 @@ public class M3Settings extends Activity {
     }
 
     private LinearLayout row(int icon, String name, String value, M3Switch sw, String rowHelp, Runnable onOk, java.util.function.IntConsumer onSide) {
-        return rows.row(icon, null, name, value, sw, () -> help.setText(rowHelp != null ? rowHelp : (String) help.getTag()),
+        return rows.row(icon, null, name, value, sw, () -> help.setText(rowHelp != null ? M3Lang.t(rowHelp) : (String) help.getTag()),
                 () -> { if (!busy && onOk != null) onOk.run(); }, onSide);
     }
 
@@ -446,6 +446,15 @@ public class M3Settings extends Activity {
         section("Hero & Suggestions");
         toggle(R.drawable.m3_ic_movie, "Rotating suggestions", "Popular movies and shows from Cinemeta rotate at the top of For you.",
                 "hero_suggestions", true);
+        int rotMins = M3Data.suggestRotationMinutes(this);
+        choice(R.drawable.m3_ic_timer, "Rotate suggestion pool", "How often Home picks a fresh set of suggested movies and shows.",
+                M3Data.SUGGEST_ROTATION_LABELS, M3Data.suggestRotationIndex(rotMins),
+                i -> M3Data.setOpt(this, M3Data.KEY_SUGGEST_ROTATION, M3Data.SUGGEST_ROTATION_MINUTES[i]));
+        row(R.drawable.m3_ic_next, "Refresh suggestions now", null,
+                "Picks a fresh set of rotating suggestions immediately (also works when set to Never).", () -> {
+            M3Data.clearSuggestionsPool(this);
+            status.setText(M3Lang.t("Suggestions will refresh when you return to Home."));
+        }, null);
         int adv = M3Data.optInt(this, "hero_advance", 10);
         choice(R.drawable.m3_ic_next, "Turn pages automatically", "How often the hero advances to the next suggestion.",
                 new String[]{"Every 10 s", "Every 20 s", "Off"},
@@ -463,7 +472,7 @@ public class M3Settings extends Activity {
                 "cw_adaptive", true);
         row(R.drawable.m3_ic_move, "Reset app order", null, "Restores default app ordering on Home and Apps.", () -> {
             M3Data.resetAppOrder(this);
-            status.setText("App order reset.");
+            status.setText(M3Lang.t("App order reset."));
         }, null);
 
         section("For you rows");
@@ -628,7 +637,7 @@ public class M3Settings extends Activity {
         row(R.drawable.m3_ic_move, "Reset app order", null,
                 "Restores default app ordering across Home and the Apps tab.", () -> {
             M3Data.resetAppOrder(this);
-            status.setText("App order reset.");
+            status.setText(M3Lang.t("App order reset."));
         }, null);
 
         section("Custom Quick Settings Apps");
@@ -678,7 +687,7 @@ public class M3Settings extends Activity {
                     .remove("weather_auto_time").remove("weather_time").apply();
             M3Data.bumpSettings(this);
             selectCategory(CAT_WEATHER, true);
-            status.setText("Weather set to Automatic.");
+            status.setText(M3Lang.t("Weather set to Automatic."));
         }, null);
         rows.round();
         lockRightPaneFocus();
@@ -731,7 +740,7 @@ public class M3Settings extends Activity {
                         getPackageName() + "/.ClockDream");
                 android.provider.Settings.Secure.putInt(getContentResolver(), "screensaver_enabled", 1);
                 selectCategory(CAT_SCREENSAVER, true);
-                status.setText("Clock screensaver activated.");
+                status.setText(M3Lang.t("Clock screensaver activated."));
             } catch (SecurityException e) {
                 try { startActivity(new Intent(android.provider.Settings.ACTION_DREAM_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); }
                 catch (Exception ignored) { }
@@ -754,6 +763,7 @@ public class M3Settings extends Activity {
 
     private static final String[][] SEARCH_INDEX = {
             {"Rotating suggestions", "hero cinemeta nuvio movies shows", "0"},
+            {"Rotate suggestion pool", "suggestions interval frequency refresh never hours minutes", "0"},
             {"Turn pages automatically", "hero timer rotation interval", "0"},
             {"Now Playing", "music spotify podcasts media hero", "0"},
             {"Continue watching row", "nuvio watch next progress bar", "0"},
@@ -808,7 +818,7 @@ public class M3Settings extends Activity {
                     if (++hits >= 12) break;
                 }
             }
-            if (hits == 0) status.setText("No matching settings.");
+            if (hits == 0) status.setText(M3Lang.t("No matching settings."));
             else status.setText(null);
             lockRightPaneFocus();
         };
@@ -887,7 +897,7 @@ public class M3Settings extends Activity {
         hTitle.setText("M3 Home");
         header.addView(hTitle, new LinearLayout.LayoutParams(0, -2, 1));
         TextView totalTv = text(12, M3Style.flex(700, 100), M3Style.primary);
-        totalTv.setText("Calculating\u2026");
+        totalTv.setText(M3Lang.t("Calculating\u2026"));
         header.addView(totalTv);
         card.addView(header, new LinearLayout.LayoutParams(-1, -2));
 
@@ -919,46 +929,44 @@ public class M3Settings extends Activity {
         View imgRow = row(R.drawable.m3_ic_picture, "Clear image cache", "\u2026",
                 "Deletes cached posters and backdrops. They reload automatically as you browse.", () -> {
             busy = true;
-            status.setText("Clearing image cache\u2026");
+            status.setText(M3Lang.t("Clearing image cache\u2026"));
             io.execute(() -> {
                 M3Images.clearImageCache(getApplicationContext());
                 main.post(() -> {
                     busy = false;
                     if (isFinishing() || isDestroyed()) return;
                     selectCategory(CAT_STORAGE, true);
-                    status.setText("Image cache cleared.");
+                    status.setText(M3Lang.t("Image cache cleared."));
                 });
             });
         }, null);
         View catRow = row(R.drawable.m3_ic_movie, "Clear catalogs & suggestions", "\u2026",
                 "Deletes cached Xperience/Cinemeta lists and picks fresh rotating suggestions.", () -> {
             busy = true;
-            status.setText("Clearing catalogs & suggestions\u2026");
+            status.setText(M3Lang.t("Clearing catalogs & suggestions\u2026"));
             io.execute(() -> {
                 M3Images.clearCatalogCache(getApplicationContext());
-                getSharedPreferences("m3_suggestions", MODE_PRIVATE).edit().remove("day").remove("today").apply();
-                M3Data.bumpSettings(getApplicationContext());
+                M3Data.clearSuggestionsPool(getApplicationContext());
                 main.post(() -> {
                     busy = false;
                     if (isFinishing() || isDestroyed()) return;
                     selectCategory(CAT_STORAGE, true);
-                    status.setText("Catalogs and suggestions refreshed.");
+                    status.setText(M3Lang.t("Catalogs and suggestions refreshed."));
                 });
             });
         }, null);
         row(R.drawable.m3_ic_delete, "Clear all launcher caches", null,
                 "Frees all cached images, catalogs, and suggestions at once.", () -> {
             busy = true;
-            status.setText("Clearing all caches\u2026");
+            status.setText(M3Lang.t("Clearing all caches\u2026"));
             io.execute(() -> {
                 M3Images.clearCache(getApplicationContext());
-                getSharedPreferences("m3_suggestions", MODE_PRIVATE).edit().remove("day").remove("today").apply();
-                M3Data.bumpSettings(getApplicationContext());
+                M3Data.clearSuggestionsPool(getApplicationContext());
                 main.post(() -> {
                     busy = false;
                     if (isFinishing() || isDestroyed()) return;
                     selectCategory(CAT_STORAGE, true);
-                    status.setText("All caches cleared.");
+                    status.setText(M3Lang.t("All caches cleared."));
                 });
             });
         }, null);
@@ -1013,7 +1021,7 @@ public class M3Settings extends Activity {
                     dot.setBackground(M3Style.round(colors[i], 99));
                     rowL.addView(dot, new LinearLayout.LayoutParams(u(7), u(7)));
                     TextView nm = text(9.5f, M3Style.flex(550, 100), M3Style.onSurface);
-                    nm.setText(labels[i]);
+                    nm.setText(M3Lang.t(labels[i]));
                     LinearLayout.LayoutParams nlp = new LinearLayout.LayoutParams(0, -2, 1);
                     nlp.leftMargin = u(8);
                     rowL.addView(nm, nlp);
@@ -1302,49 +1310,6 @@ public class M3Settings extends Activity {
         return lp;
     }
 
-    private LinearLayout.LayoutParams miniLpH(int top, int height) {
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, u(height));
-        lp.topMargin = u(top);
-        return lp;
-    }
-
-    private FrameLayout miniSlider(int icRes, float fillFrac, String label, boolean active, boolean interactive) {
-        FrameLayout f = new FrameLayout(this);
-        f.setLayoutParams(new LinearLayout.LayoutParams(-1, u(32)));
-        f.setAlpha(active ? 1f : 0.45f);
-        LinearLayout bar = new LinearLayout(this);
-        bar.setOrientation(LinearLayout.HORIZONTAL);
-        bar.setBackground(M3Style.round(M3Style.secondaryContainer, 14));
-        bar.setClipToOutline(true);
-        View fill = new View(this);
-        fill.setBackground(M3Style.round(active ? M3Style.primary : M3Style.outline, 14));
-        bar.addView(fill, new LinearLayout.LayoutParams(0, -1, Math.max(0.12f, fillFrac)));
-        if (fillFrac < 1f) bar.addView(new View(this), new LinearLayout.LayoutParams(0, -1, 1f - Math.max(0.12f, fillFrac)));
-        f.addView(bar, new FrameLayout.LayoutParams(-1, -1));
-        ImageView ic = new ImageView(this);
-        ic.setImageResource(icRes);
-        ic.setImageTintList(android.content.res.ColorStateList.valueOf(active ? M3Style.onPrimary : M3Style.surface));
-        FrameLayout.LayoutParams ip = new FrameLayout.LayoutParams(u(14), u(14), Gravity.CENTER_VERTICAL | Gravity.START);
-        ip.leftMargin = u(11);
-        f.addView(ic, ip);
-        TextView tv = text(10, M3Style.flex(700, 100), fillFrac > 0.85f && active ? M3Style.onPrimary : M3Style.onSecondaryContainer);
-        tv.setText(label);
-        FrameLayout.LayoutParams tp = new FrameLayout.LayoutParams(-2, -2, Gravity.CENTER_VERTICAL | Gravity.END);
-        tp.rightMargin = u(11);
-        f.addView(tv, tp);
-        if (interactive) {
-            f.setFocusable(true);
-            f.setOnFocusChangeListener((v, has) -> {
-                android.graphics.drawable.GradientDrawable gd = M3Style.round(M3Style.secondaryContainer, 14);
-                if (has) gd.setStroke(u(2.2f), M3Style.onSurface);
-                bar.setBackground(gd);
-                M3Style.springScale(v, has ? 1.02f : 1f);
-                if (has) help.setText("Press OK to show or hide the Dimmer slider in Quick settings.");
-            });
-        }
-        return f;
-    }
-
     private View miniTile(int icRes, android.graphics.drawable.Drawable appDrawable, boolean themedApp,
                           String label, boolean visible, boolean selected, boolean moving, float sliderFrac, int olMode) {
         FrameLayout box = new FrameLayout(this);
@@ -1576,12 +1541,12 @@ public class M3Settings extends Activity {
             LinearLayout top = new LinearLayout(this);
             top.setGravity(Gravity.CENTER_VERTICAL);
             TextView tabPill = text(7, M3Style.flex(700, 100), M3Style.onPrimary);
-            tabPill.setText("For you");
+            tabPill.setText(M3Lang.t("For you"));
             tabPill.setPadding(u(7), u(2), u(7), u(2));
             tabPill.setBackground(M3Style.round(M3Style.primary, 99));
             top.addView(tabPill);
             TextView badge = text(6.5f, M3Style.flex(700, 100), M3Style.tertiaryContainer);
-            badge.setText("Movies");
+            badge.setText(M3Lang.t("Movies"));
             badge.setPadding(u(6), u(2), u(6), u(2));
             badge.setBackground(M3Style.round(M3Style.tertiary, 99));
             LinearLayout.LayoutParams bp2 = new LinearLayout.LayoutParams(-2, -2);
@@ -1597,7 +1562,7 @@ public class M3Settings extends Activity {
             box.addView(top, tp);
 
             TextView sampleTitle = text(13, M3Style.flex(900, 120), M3Style.onSurface);
-            sampleTitle.setText("Featured Title");
+            sampleTitle.setText(M3Lang.t("Featured Title"));
             FrameLayout.LayoutParams stp = new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.START);
             stp.setMargins(u(14), u(38), 0, 0);
             box.addView(sampleTitle, stp);
@@ -1688,7 +1653,7 @@ public class M3Settings extends Activity {
                     selectCategory(activeCat, false);
                     if (at >= 0) focusRow(at);
                 }
-                if (statusMsg != null && status != null) status.setText(statusMsg);
+                if (statusMsg != null && status != null) status.setText(M3Lang.t(statusMsg));
             } finally {
                 rebuilding = false;
             }
@@ -1726,12 +1691,12 @@ public class M3Settings extends Activity {
             View r = row(R.drawable.m3_ic_font, nativeName, val,
                     "OK: switch to " + nativeName + ". Hold OK: delete downloaded pack.", () -> {
                 M3Lang.setSavedTag(this, tag);
-                refreshThemeLive(false, "Language switched to " + nativeName + ".");
+                refreshThemeLive(false, M3Lang.t("Language switched to {0}.", nativeName));
             }, null);
             r.setOnLongClickListener(v -> {
                 M3Lang.delete(this, tag);
                 showLanguages();
-                status.setText("Deleted " + nativeName + " pack.");
+                status.setText(M3Lang.t("Deleted {0} pack.", nativeName));
                 return true;
             });
         }
@@ -1742,15 +1707,15 @@ public class M3Settings extends Activity {
                 String tag = entry[0], nativeName = entry[1];
                 row(R.drawable.m3_ic_font, nativeName, "Download",
                         "Press OK to download " + nativeName + " language pack from GitHub.", () -> {
-                    status.setText("Downloading " + nativeName + "\u2026");
+                    status.setText(M3Lang.t("Downloading {0}\u2026", nativeName));
                     M3Lang.install(this, tag, ok -> {
                         if (isDestroyed()) return;
                         if (ok) {
                             M3Lang.setSavedTag(this, tag);
                             showLanguages();
-                            status.setText("Downloaded & activated " + nativeName + ".");
+                            status.setText(M3Lang.t("Downloaded & activated {0}.", nativeName));
                         } else {
-                            status.setText("Could not download " + nativeName + ". Check internet connection.");
+                            status.setText(M3Lang.t("Could not download {0}. Check internet connection.", nativeName));
                         }
                     });
                 }, null);
@@ -1774,7 +1739,7 @@ public class M3Settings extends Activity {
                         "Press OK to delete the " + nm + " language pack.", () -> {
                     M3Lang.delete(this, tag);
                     showInstalledLanguages();
-                    status.setText("Deleted " + nm + ".");
+                    status.setText(M3Lang.t("Deleted {0}.", nm));
                 }, null);
             }
         } else {
@@ -1803,7 +1768,7 @@ public class M3Settings extends Activity {
             String n = input.getText().toString().trim();
             if (!n.isEmpty()) {
                 M3Style.saveCurrentTheme(this, n);
-                refreshThemeLive(true, "Saved theme \"" + n + "\".");
+                refreshThemeLive(true, M3Lang.t("Saved theme \"{0}\".", n));
             }
         });
         b.setNegativeButton("Cancel", null);
@@ -1851,7 +1816,7 @@ public class M3Settings extends Activity {
                     M3Data.setOpt(this, M3Style.KEY_CUST_CHROMA, chPct >= 124 ? 3 : chPct >= 110 ? 2 : chPct >= 90 ? 1 : 0);
                     M3Data.setOpt(this, M3Style.KEY_CUST_TINT, tiPct >= 110 ? 2 : tiPct <= 50 ? 0 : 1);
                     M3Style.applySavedTheme(this);
-                    refreshThemeLive(true, "Copied " + th[0] + " into Custom theme.");
+                    refreshThemeLive(true, M3Lang.t("Copied {0} into Custom theme.", th[0]));
                 });
         row(R.drawable.m3_ic_quick, "Randomize harmonious theme", "Generate",
                 "Creates a fresh balanced 3-color Material 3 Expressive palette automatically.", () -> {
@@ -1875,11 +1840,11 @@ public class M3Settings extends Activity {
                 View r = row(R.drawable.m3_ic_tune, "\u2605 " + st.name, "Load  \u00b7  Hold OK: delete",
                         "OK loads \"" + st.name + "\" into the editor. Hold OK deletes it.", () -> {
                     M3Style.applyNamedTheme(this, st);
-                    refreshThemeLive(true, "Loaded \"" + st.name + "\".");
+                    refreshThemeLive(true, M3Lang.t("Loaded \"{0}\".", st.name));
                 }, null);
                 r.setOnLongClickListener(v -> {
                     M3Style.deleteSavedTheme(this, st.name);
-                    refreshThemeLive(true, "Deleted theme \"" + st.name + "\".");
+                    refreshThemeLive(true, M3Lang.t("Deleted theme \"{0}\".", st.name));
                     return true;
                 });
             }
@@ -1989,12 +1954,12 @@ public class M3Settings extends Activity {
 
         LinearLayout hTop = new LinearLayout(this);
         TextView pPill = text(7, M3Style.flex(700, 100), M3Style.onPrimary);
-        pPill.setText("For you");
+        pPill.setText(M3Lang.t("For you"));
         pPill.setPadding(u(7), u(2), u(7), u(2));
         pPill.setBackground(M3Style.round(M3Style.primary, 99));
         hTop.addView(pPill);
         TextView tPill = text(7, M3Style.flex(700, 100), M3Style.tertiaryContainer);
-        tPill.setText("Suggested");
+        tPill.setText(M3Lang.t("Suggested"));
         tPill.setPadding(u(7), u(2), u(7), u(2));
         tPill.setBackground(M3Style.round(M3Style.tertiary, 99));
         LinearLayout.LayoutParams tp2 = new LinearLayout.LayoutParams(-2, -2);
@@ -2039,11 +2004,11 @@ public class M3Settings extends Activity {
 
         LinearLayout qRow1 = new LinearLayout(this);
         TextView qVol = text(7.5f, M3Style.flex(700, 100), M3Style.onPrimary);
-        qVol.setText("Volume");
+        qVol.setText(M3Lang.t("Volume"));
         qVol.setGravity(Gravity.CENTER);
         qVol.setBackground(M3Style.round(M3Style.primary, 99));
         TextView qDim = text(7.5f, M3Style.flex(700, 100), M3Style.onSecondaryContainer);
-        qDim.setText("Dimmer");
+        qDim.setText(M3Lang.t("Dimmer"));
         qDim.setGravity(Gravity.CENTER);
         qDim.setBackground(M3Style.round(M3Style.secondaryContainer, 99));
         qRow1.addView(qVol, new LinearLayout.LayoutParams(0, u(24), 1));
@@ -2056,11 +2021,11 @@ public class M3Settings extends Activity {
 
         LinearLayout qRow2 = new LinearLayout(this);
         TextView qNet = text(7.5f, M3Style.flex(650, 100), M3Style.onSurface);
-        qNet.setText("Wi-Fi");
+        qNet.setText(M3Lang.t("Wi-Fi"));
         qNet.setGravity(Gravity.CENTER);
         qNet.setBackground(M3Style.round(M3Style.surfaceHighest, 99));
         TextView qAcc = text(7.5f, M3Style.flex(700, 100), M3Style.tertiaryContainer);
-        qAcc.setText("Accent");
+        qAcc.setText(M3Lang.t("Accent"));
         qAcc.setGravity(Gravity.CENTER);
         qAcc.setBackground(M3Style.round(M3Style.tertiary, 99));
         qRow2.addView(qNet, new LinearLayout.LayoutParams(0, u(24), 1));
@@ -2072,7 +2037,7 @@ public class M3Settings extends Activity {
         qsBox.addView(qRow2, qr2);
 
         TextView qFoot = text(7.5f, M3Style.flex(700, 100), M3Style.onSecondaryContainer);
-        qFoot.setText("Launcher");
+        qFoot.setText(M3Lang.t("Launcher"));
         qFoot.setGravity(Gravity.CENTER);
         qFoot.setBackground(M3Style.round(M3Style.secondaryContainer, 99));
         LinearLayout.LayoutParams qfp = new LinearLayout.LayoutParams(-1, u(22));
@@ -2245,7 +2210,7 @@ public class M3Settings extends Activity {
             qsSelectedId = null;
             qsMovingId = null;
             showPanel(null, true);
-            status.setText("Quick settings reset.");
+            status.setText(M3Lang.t("Quick settings reset."));
         }, null);
         rows.round();
         lockRightPaneFocus();
@@ -2331,7 +2296,7 @@ public class M3Settings extends Activity {
     /** Runs work over the TV's own debugging, off the main thread, then shows the page again with what came of it. */
     private void overAdb(AdbWork work, boolean offerDebuggingOff) {
         busy = true;
-        status.setText("Connecting to this TV\u2026");
+        status.setText(M3Lang.t("Connecting to this TV\u2026"));
         io.execute(() -> {
             String said;
             boolean connected = false;
@@ -2339,7 +2304,7 @@ public class M3Settings extends Activity {
                 adb.connect(this, 5555, () -> main.post(() -> status.setText(
                         "On the TV: choose Allow (tick \u201cAlways allow from this computer\u201d).")));
                 connected = true;
-                main.post(() -> status.setText("Working\u2026"));
+                main.post(() -> status.setText(M3Lang.t("Working\u2026")));
                 said = work.run(adb);
             } catch (M3Assistant.Refused e) {
                 said = e.getMessage();
@@ -2372,7 +2337,7 @@ public class M3Settings extends Activity {
                 + "Android asks you to confirm. The first time, it may ask you to allow M3 Home to install apps. If the "
                 + "Home button stops working afterwards, turn on \u201cM3 Home button\u201d in Accessibility.",
                 () -> installUpdate(release), null);
-        row(R.drawable.m3_ic_search, "Check again", null, null, () -> { status.setText("Checking\u2026"); checkUpdate(); }, null);
+        row(R.drawable.m3_ic_search, "Check again", null, null, () -> { status.setText(M3Lang.t("Checking\u2026")); checkUpdate(); }, null);
         focusRow(0);
     }
 
@@ -2407,14 +2372,14 @@ public class M3Settings extends Activity {
 
     private void installUpdate(M3Update.Release release) {
         busy = true;
-        status.setText("Downloading\u2026");
+        status.setText(M3Lang.t("Downloading\u2026"));
         io.execute(() -> {
             try {
                 java.io.File apk = M3Update.download(this, release,
                         p -> main.post(() -> status.setText("Downloading\u2026 " + p + "%")));
                 main.post(() -> {
                     if (isFinishing() || isDestroyed()) { apk.delete(); return; }
-                    status.setText("Opening Android's installer\u2026");
+                    status.setText(M3Lang.t("Opening Android's installer\u2026"));
                     busy = false;
                     stopListening();
                     try {
@@ -2517,7 +2482,7 @@ public class M3Settings extends Activity {
         EditText field = field(on ? "Another town" : "Your town", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_WORDS);
         Runnable search = () -> {
             String q = field.getText().toString().trim();
-            if (q.length() < 2) { status.setText("Type your town first."); return; }
+            if (q.length() < 2) { status.setText(M3Lang.t("Type your town first.")); return; }
             busy = true;
             status.setText("Looking for " + q + "\u2026");
             io.execute(() -> {
@@ -2525,7 +2490,7 @@ public class M3Settings extends Activity {
                 main.post(() -> {
                     busy = false;
                     if (isFinishing() || isDestroyed()) return;
-                    if (got == null) { status.setText("Couldn't reach Open-Meteo. Check the TV's internet and try again."); return; }
+                    if (got == null) { status.setText(M3Lang.t("Couldn't reach Open-Meteo. Check the TV's internet and try again.")); return; }
                     if (got.isEmpty()) { status.setText("No town called " + q + ". Check the spelling, or try a bigger one nearby."); return; }
                     showWeather(got);
                 });
@@ -2612,17 +2577,17 @@ public class M3Settings extends Activity {
         Runnable connect = () -> {
             String url = field.getText().toString().trim();
             if (!url.startsWith("https://") || !url.endsWith("/manifest.json")) {
-                status.setText("That doesn't look like an add-on link: it starts with https:// and ends in /manifest.json.");
+                status.setText(M3Lang.t("That doesn't look like an add-on link: it starts with https:// and ends in /manifest.json."));
                 return;
             }
             busy = true;
-            status.setText("Checking the link\u2026");
+            status.setText(M3Lang.t("Checking the link\u2026"));
             io.execute(() -> {
                 boolean ok = M3Setup.looksLikeAddon(url);        // never logs the link: it's the person's own
                 main.post(() -> {
                     busy = false;
                     if (isFinishing()) return;
-                    if (!ok) { status.setText("That link didn't answer as an add-on. Check it and try again."); return; }
+                    if (!ok) { status.setText(M3Lang.t("That link didn't answer as an add-on. Check it and try again.")); return; }
                     M3Data.setXperience(this, url);
                     Toast.makeText(this, "Xperience connected", Toast.LENGTH_SHORT).show();
                     showMain(mainFocus);

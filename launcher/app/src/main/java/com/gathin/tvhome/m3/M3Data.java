@@ -365,7 +365,7 @@ public final class M3Data {
         if (q.isEmpty()) return out;
         PackageManager pm = c.getPackageManager();
         Set<String> hits = new HashSet<>();            // by name first: only their pictures are loaded
-        for (ResolveInfo ri : pm.queryIntentActivities(new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LEANBACK_LAUNCHER), 0))
+        for (ResolveInfo ri : queryLaunchableApps(c, pm))
             if (String.valueOf(ri.loadLabel(pm)).toLowerCase(Locale.ROOT).contains(q)) hits.add(ri.activityInfo.packageName);
         if (!hits.isEmpty())
             for (Item it : apps(c, false, hits)) if (it.title.toLowerCase(Locale.ROOT).contains(q)) out.add(it);
@@ -809,17 +809,37 @@ public final class M3Data {
 
     // ---------------- apps ----------------
 
+    /**
+     * Launchable apps, deduplicated by packageName: queries LEANBACK_LAUNCHER first so TV banners/activities win,
+     * then unconditionally unions CATEGORY_LAUNCHER via putIfAbsent so phone apps and sideloaded TV apps are
+     * visible without ever duplicating dual-category apps.
+     */
+    private static List<ResolveInfo> queryLaunchableApps(Context c, PackageManager pm) {
+        Map<String, ResolveInfo> byPkg = new LinkedHashMap<>();
+        String self = c.getPackageName();
+        for (ResolveInfo ri : pm.queryIntentActivities(
+                new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LEANBACK_LAUNCHER), 0)) {
+            String pkg = ri.activityInfo.packageName;
+            if (!self.equals(pkg)) byPkg.putIfAbsent(pkg, ri);
+        }
+        for (ResolveInfo ri : pm.queryIntentActivities(
+                new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER), 0)) {
+            String pkg = ri.activityInfo.packageName;
+            if (!self.equals(pkg)) byPkg.putIfAbsent(pkg, ri);
+        }
+        return new ArrayList<>(byPkg.values());
+    }
+
     /** Installed TV apps as landscape banners, your sources first. */
     public static List<Item> apps(Context c) { return apps(c, false, null); }
 
     /** circles: with round icons for For you's row, instead of banners. only: just these packages, null for all. */
     static List<Item> apps(Context c, boolean circles, java.util.Collection<String> only) {
         PackageManager pm = c.getPackageManager();
-        Intent q = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LEANBACK_LAUNCHER);
         List<Item> out = new ArrayList<>();
-        for (ResolveInfo ri : pm.queryIntentActivities(q, 0)) {
+        for (ResolveInfo ri : queryLaunchableApps(c, pm)) {
             ActivityInfo a = ri.activityInfo;
-            if (c.getPackageName().equals(a.packageName) || only != null && !only.contains(a.packageName)) continue;
+            if (only != null && !only.contains(a.packageName)) continue;
             Item it = new Item();
             it.title = String.valueOf(ri.loadLabel(pm));
             it.subtitle = a.packageName;
@@ -835,8 +855,9 @@ public final class M3Data {
             }
             it.glow = M3Motion.glowColor(it.icon, 0xFFE6E6E6);     // here, not when the card first shows
             it.meta = "App";
-            it.intent = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LEANBACK_LAUNCHER)
-                    .setComponent(new ComponentName(a.packageName, a.name))
+            Intent li = launchIntent(c, a.packageName);
+            it.intent = (li != null ? li : new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+                    .setComponent(new ComponentName(a.packageName, a.name)))
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED);
             it.play = it.intent;
             out.add(it);
@@ -853,10 +874,8 @@ public final class M3Data {
     /** The TV apps' package names in the order the rows show them (no icons loaded): what Move reorders. */
     public static List<String> appPackages(Context c) {
         PackageManager pm = c.getPackageManager();
-        Intent q = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LEANBACK_LAUNCHER);
         List<String[]> l = new ArrayList<>();
-        for (ResolveInfo ri : pm.queryIntentActivities(q, 0)) {
-            if (c.getPackageName().equals(ri.activityInfo.packageName)) continue;
+        for (ResolveInfo ri : queryLaunchableApps(c, pm)) {
             l.add(new String[]{ri.activityInfo.packageName, String.valueOf(ri.loadLabel(pm))});
         }
         List<String> mine = appOrder(c);
@@ -1204,36 +1223,98 @@ public final class M3Data {
     private static final String CINEMETA = "https://v3-cinemeta.strem.io/catalog/%s/top.json";
     private static final long CINEMETA_TTL = 6 * 60 * 60 * 1000L;
     static final String SUGGEST_PREFS = "m3_suggestions";
+    static final String KEY_SUGGEST_ROTATION = "suggest_rotation_minutes";
+    static final String KEY_LAST_ROTATED_AT = "last_rotated_at";
+    static final String KEY_FORCE_ROTATE = "force_rotate";
+    static final int DEFAULT_SUGGEST_ROTATION_MINUTES = 1440; // 24 hr (matches prior daily rotation)
+    static final int[] SUGGEST_ROTATION_MINUTES = {15, 30, 60, 180, 360, 720, 1440, 0};
+    static final String[] SUGGEST_ROTATION_LABELS = {
+            "15 min", "30 min", "1 hr", "3 hr", "6 hr", "12 hr", "24 hr", "Never (manual refresh only)"
+    };
     private static final int SUGGEST_PER_KIND = 20;
 
+    static int suggestRotationMinutes(Context c) {
+        return optInt(c, KEY_SUGGEST_ROTATION, DEFAULT_SUGGEST_ROTATION_MINUTES);
+    }
+
+    static int suggestRotationIndex(int minutes) {
+        for (int i = 0; i < SUGGEST_ROTATION_MINUTES.length; i++) {
+            if (SUGGEST_ROTATION_MINUTES[i] == minutes) return i;
+        }
+        return 6; // 24 hr default
+    }
+
+    static long lastSuggestionsRotatedAt(Context c) {
+        SharedPreferences state = c.getSharedPreferences(SUGGEST_PREFS, Context.MODE_PRIVATE);
+        long last = state.getLong(KEY_LAST_ROTATED_AT, 0L);
+        if (last > 0L) return last;
+        long legacyDay = state.getLong("day", -1L);
+        return legacyDay >= 0L ? legacyDay * 24L * 60L * 60L * 1000L : 0L;
+    }
+
+    /** Clears the saved suggestion pool and sets an explicit force flag so manual refresh works even under Never. */
+    static void clearSuggestionsPool(Context c) {
+        c.getSharedPreferences(SUGGEST_PREFS, Context.MODE_PRIVATE).edit()
+                .remove("day").remove("today").remove(KEY_LAST_ROTATED_AT)
+                .putBoolean(KEY_FORCE_ROTATE, true).apply();
+        bumpSettings(c);
+    }
+
     /**
-     * Daily rotating movie and series suggestions from Cinemeta (Nuvio's default catalog),
-     * excluding titles currently in Continue watching and deduplicating across days.
+     * Pure rotation policy:
+     * - Explicit manual refresh (force=true) always rotates, even under Never (intervalMinutes <= 0).
+     * - Initial population (!hasPool) runs once so a fresh install is never permanently empty.
+     * - Under Never (intervalMinutes <= 0) without force, never auto-rotates once a pool exists.
+     * - Otherwise rotates when the configured interval has elapsed.
+     */
+    static boolean shouldRotateSuggestions(long nowMs, long lastRotatedAtMs, int intervalMinutes,
+                                           boolean hasPool, boolean force) {
+        if (force) return true;
+        if (!hasPool) return true;
+        if (intervalMinutes <= 0) return false;
+        long intervalMs = intervalMinutes * 60_000L;
+        return lastRotatedAtMs <= 0L || Math.abs(nowMs - lastRotatedAtMs) >= intervalMs;
+    }
+
+    /**
+     * Rotating movie and series suggestions from Cinemeta (Nuvio's default catalog),
+     * excluding titles currently in Continue watching and deduplicating across rotations.
      */
     public static List<Item> cinemetaSuggestions(Context c, Set<String> watchingTitles) {
+        long now = System.currentTimeMillis();
+        long day = now / (24L * 60L * 60L * 1000L);
+        int intervalMinutes = suggestRotationMinutes(c);
+        SharedPreferences state = c.getSharedPreferences(SUGGEST_PREFS, Context.MODE_PRIVATE);
+        String savedToday = state.getString("today", "");
+        boolean hasPool = savedToday != null && !savedToday.trim().isEmpty();
+        boolean force = state.getBoolean(KEY_FORCE_ROTATE, false);
+        long lastRotatedAt = lastSuggestionsRotatedAt(c);
+        boolean rotate = shouldRotateSuggestions(now, lastRotatedAt, intervalMinutes, hasPool, force);
+        if (!rotate && !hasPool) return new ArrayList<>();
+
         nuvio(c);
         List<Item> movies = parseCinemeta(fetchCinemeta(c, "movie"), "movie");
         List<Item> series = parseCinemeta(fetchCinemeta(c, "series"), "series");
         if (movies.isEmpty() && series.isEmpty()) return new ArrayList<>();
 
-        long day = System.currentTimeMillis() / (24 * 60 * 60 * 1000L);
-        SharedPreferences state = c.getSharedPreferences(SUGGEST_PREFS, Context.MODE_PRIVATE);
         List<Item> picked = null;
-        if (state.getLong("day", -1) == day) {
+        if (!rotate) {
             Map<String, Item> byKey = new HashMap<>();
             for (Item it : movies) byKey.put(suggestKey(it), it);
             for (Item it : series) byKey.put(suggestKey(it), it);
             List<Item> kept = new ArrayList<>();
-            for (String key : state.getString("today", "").split("\n")) {
+            for (String key : savedToday.split("\n")) {
                 Item it = byKey.get(key);
                 if (it != null) kept.add(it);
             }
             if (!kept.isEmpty()) picked = kept;
         }
+        if (picked == null && !rotate) return new ArrayList<>();
         if (picked == null) {
-            Set<String> yesterday = splitLines(state.getString("today", ""));
+            Set<String> yesterday = splitLines(savedToday);
             Set<String> seen = splitLines(state.getString("seen", ""));
-            java.util.Random rng = new java.util.Random(day * 1_000_003L + 17);
+            long slot = intervalMinutes > 0 ? now / (intervalMinutes * 60_000L) : now;
+            java.util.Random rng = new java.util.Random(slot * 1_000_003L + 17);
             boolean[] restarted = {false};
             List<Item> m = pickFresh(movies, seen, yesterday, rng, restarted);
             List<Item> s = pickFresh(series, seen, yesterday, rng, restarted);
@@ -1258,6 +1339,8 @@ public final class M3Data {
             if (restarted[0]) seen = new HashSet<>(yesterday);
             seen.addAll(todayKeys);
             state.edit().putLong("day", day)
+                    .putLong(KEY_LAST_ROTATED_AT, now)
+                    .putBoolean(KEY_FORCE_ROTATE, false)
                     .putString("today", android.text.TextUtils.join("\n", todayKeys))
                     .putString("seen", android.text.TextUtils.join("\n", seen))
                     .putString("pool_urls", android.text.TextUtils.join("\n", newUrls))

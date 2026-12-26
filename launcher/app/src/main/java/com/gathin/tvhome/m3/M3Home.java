@@ -229,6 +229,27 @@ public class M3Home extends Activity {
             else { main.removeCallbacks(this); if (advanceMs > 0) main.postDelayed(this, advanceMs); }
         }
     };
+    /** Rotates the Cinemeta suggestion pool on the user-configured interval (M3Data.KEY_SUGGEST_ROTATION). */
+    private final Runnable suggestRotateRun = new Runnable() {
+        @Override public void run() {
+            if (!inFront) return;
+            int mins = M3Data.suggestRotationMinutes(M3Home.this);
+            if (mins <= 0 || !M3Data.opt(M3Home.this, "hero_suggestions", true)) return;
+            if (tab == 0 && genre == null) loadContinue(generation, false);
+            scheduleSuggestionRotation();
+        }
+    };
+
+    private void scheduleSuggestionRotation() {
+        main.removeCallbacks(suggestRotateRun);
+        if (!inFront || !M3Data.opt(this, "hero_suggestions", true)) return;
+        int mins = M3Data.suggestRotationMinutes(this);
+        if (mins <= 0) return;
+        long intervalMs = mins * 60_000L;
+        long last = M3Data.lastSuggestionsRotatedAt(this);
+        long delay = last <= 0L ? intervalMs : Math.max(10_000L, intervalMs - Math.max(0L, System.currentTimeMillis() - last));
+        main.postDelayed(suggestRotateRun, delay);
+    }
     private final Runnable tick = new Runnable() {
         @Override public void run() {
             Date nowDate = new Date();
@@ -328,6 +349,7 @@ public class M3Home extends Activity {
         main.post(tick);
         main.removeCallbacks(heroAdvance);
         if (advanceMs > 0) main.postDelayed(heroAdvance, advanceMs);
+        scheduleSuggestionRotation();
         startNowPlaying();
         main.removeCallbacks(mediaTick);
         main.post(mediaTick);
@@ -359,6 +381,7 @@ public class M3Home extends Activity {
         }
         main.removeCallbacks(tick);
         main.removeCallbacks(heroAdvance);
+        main.removeCallbacks(suggestRotateRun);
         main.removeCallbacks(mediaTick);
     }
 
@@ -1039,7 +1062,7 @@ public class M3Home extends Activity {
         list.setClipToPadding(false);
         list.setBackground(M3Style.round(M3Style.surfaceHigh, 22));
         TextView head = text(10, M3Style.flex(650, 100));
-        head.setText("Quick actions");
+        head.setText(M3Lang.t("Quick actions"));
         head.setTextColor(M3Style.onSurfaceVar);
         head.setPadding(u(12), 0, 0, u(8));
         list.addView(head);
@@ -1243,7 +1266,7 @@ public class M3Home extends Activity {
         list.setClipToPadding(false);              // a focused row grows 4% into the padding: keep its round ends
         list.setBackground(M3Style.round(M3Style.surfaceHigh, 22));
         TextView head = text(10, M3Style.flex(650, 100));
-        head.setText("Inputs");
+        head.setText(M3Lang.t("Inputs"));
         head.setTextColor(M3Style.onSurfaceVar);
         head.setPadding(u(12), 0, 0, u(8));
         list.addView(head);
@@ -2117,6 +2140,7 @@ public class M3Home extends Activity {
                 if (!keepPage || heroPage >= all.size()) heroPage = 0;
                 if (shown == null || !keepPage || !String.valueOf(shown.title).equals(all.get(heroPage).title)) heroItem = null;
                 setHero(all.get(heroPage), continueRow);
+                scheduleSuggestionRotation();
             });
         });
     }

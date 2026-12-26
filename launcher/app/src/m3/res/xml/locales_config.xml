@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- M3 release/general builds strip non-English XML locale tables (-c en) and manage 32 languages
+     in-app via M3Lang downloadable packs, so advertise only English in Android's system localeConfig. -->
+<locale-config xmlns:android="http://schemas.android.com/apk/res/android">
+    <locale android:name="en" />
+</locale-config>
