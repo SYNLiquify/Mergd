@@ -957,9 +957,22 @@ public class M3Settings extends Activity {
         card.setOrientation(LinearLayout.VERTICAL);
         card.setClipChildren(false);
         card.setPadding(u(14), u(12), u(14), u(14));
-        android.graphics.drawable.GradientDrawable bg = M3Style.round(M3Style.surfaceContainer, 22);
-        bg.setStroke(u(1.2f), M3Style.withAlpha(M3Style.outline, .45f));
+        float bgAlpha = Math.max(0.45f, Math.min(1f, PanelButtons.alpha(this) / 100f));
+        android.graphics.drawable.GradientDrawable bg = M3Style.round(M3Style.withAlpha(M3Style.surfaceContainer, bgAlpha), 22);
+        int ol = PanelButtons.outline(this);
+        if (ol == 1) bg.setStroke(u(1.2f), M3Style.withAlpha(M3Style.outline, .55f));
+        else if (ol == 2) bg.setStroke(u(1.8f), M3Style.withAlpha(M3Style.primary, .85f));
+        else if (ol == 3) bg.setStroke(u(2f), M3Style.withAlpha(M3Style.onSurface, .85f));
         card.setBackground(bg);
+        int sh = PanelButtons.shadow(this);
+        if (sh > 0) {
+            card.setElevation(u(sh == 1 ? 6 : sh == 2 ? 14 : 24));
+            card.setOutlineProvider(new android.view.ViewOutlineProvider() {
+                @Override public void getOutline(View v, android.graphics.Outline o) {
+                    o.setRoundRect(0, 0, v.getWidth(), v.getHeight(), u(22));
+                }
+            });
+        }
 
         // Header clock
         LinearLayout head = new LinearLayout(this);
@@ -1468,6 +1481,31 @@ public class M3Settings extends Activity {
             }
         }
 
+        section("Appearance");
+        int[] alphaVals = {100, 92, 80, 68, 55};
+        int curAlpha = PanelButtons.alpha(this), alphaIdx = 1;
+        for (int i = 0; i < alphaVals.length; i++) if (alphaVals[i] == curAlpha) alphaIdx = i;
+        choice(R.drawable.m3_ic_tune, "Panel transparency", "How see-through the Quick settings panel background is.",
+                new String[]{"Solid (100%)", "92%", "80%", "68%", "Glass (55%)"}, alphaIdx, i -> {
+                    M3Data.setOpt(this, PanelButtons.ALPHA, alphaVals[i]);
+                    renderQuickPreview();
+                    lockRightPaneFocus();
+                });
+        int olIdx = Math.max(0, Math.min(3, PanelButtons.outline(this)));
+        choice(R.drawable.m3_ic_tune, "Panel outline", "Border style around the Quick settings panel.",
+                new String[]{"Off", "Subtle", "Accent", "Bright"}, olIdx, i -> {
+                    M3Data.setOpt(this, PanelButtons.OUTLINE, i);
+                    renderQuickPreview();
+                    lockRightPaneFocus();
+                });
+        int shIdx = Math.max(0, Math.min(3, PanelButtons.shadow(this)));
+        choice(R.drawable.m3_ic_tune, "Drop shadow", "Depth of the shadow cast behind the Quick settings panel.",
+                new String[]{"Off", "Soft", "Medium", "Deep"}, shIdx, i -> {
+                    M3Data.setOpt(this, PanelButtons.SHADOW, i);
+                    renderQuickPreview();
+                    lockRightPaneFocus();
+                });
+
         section("Options");
         boolean[] panelOn = {PanelButtons.on(this)};
         M3Switch panelSw = new M3Switch(this, panelOn[0]);
@@ -1492,11 +1530,14 @@ public class M3Settings extends Activity {
         row(R.drawable.m3_ic_apps, "Add / pin app shortcuts", pinned.isEmpty() ? "None" : pinned.size() + " of " + PanelButtons.MAX_APPS,
                 "Pin up to " + PanelButtons.MAX_APPS + " favorite apps directly inside Quick settings.",
                 this::showPanelApps, null);
-        row(R.drawable.m3_ic_move, "Reset layout", null, "Restores default panels, keeps extra panels in Available, restores dimmer, and clears pinned apps.", () -> {
+        row(R.drawable.m3_ic_move, "Reset layout", null, "Restores default panels, keeps extra panels in Available, restores dimmer, transparency, outline, shadow, and clears pinned apps.", () -> {
             getSharedPreferences(M3Data.PREFS, MODE_PRIVATE).edit().remove(PanelButtons.HIDDEN).apply();
             M3Data.setOpt(this, PanelButtons.ORDER, "");
             M3Data.setOpt(this, PanelButtons.DIMMER, true);
             M3Data.setOpt(this, PanelButtons.THEMED_APPS, true);
+            M3Data.setOpt(this, PanelButtons.ALPHA, 92);
+            M3Data.setOpt(this, PanelButtons.OUTLINE, 1);
+            M3Data.setOpt(this, PanelButtons.SHADOW, 2);
             PanelButtons.setApps(this, new ArrayList<>());
             qsSelectedId = null;
             showPanel(null, true);

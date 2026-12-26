@@ -66,7 +66,8 @@ public final class M3Panel extends Activity {
     private final java.util.concurrent.ExecutorService steps = java.util.concurrent.Executors.newSingleThreadExecutor();
     private NowPlaying now;
     private View scrim;
-    private LinearLayout panel, media;
+    private LinearLayout panel, body, media;
+    private android.widget.ScrollView bodyScroll;
     private FrameLayout art;
     private TextView clock, date, mediaTitle, mediaBy;
     private M3Style.RoundImage mediaArt;
@@ -99,23 +100,63 @@ public final class M3Panel extends Activity {
         scrim.setFocusable(false);
         root.addView(scrim, new FrameLayout.LayoutParams(-1, -1));
 
-        panel = new LinearLayout(this);
+        panel = new LinearLayout(this) {
+            @Override protected void onMeasure(int wSpec, int hSpec) {
+                int maxH = Math.round(getResources().getDisplayMetrics().heightPixels * 0.86f);
+                super.onMeasure(wSpec, MeasureSpec.makeMeasureSpec(maxH, MeasureSpec.AT_MOST));
+            }
+        };
         panel.setOrientation(LinearLayout.VERTICAL);
-        panel.setPadding(u(18), u(16), u(18), u(18));
+        panel.setPadding(u(18), u(16), u(18), u(16));
         panel.setClipChildren(false);
         panel.setClipToPadding(false);
-        panel.setBackground(M3Style.round(M3Style.surfaceContainer, 34));
-        FrameLayout.LayoutParams pp = new FrameLayout.LayoutParams(u(352), -2, Gravity.TOP | Gravity.RIGHT);
-        pp.setMargins(0, u(16), u(16), u(16));
+        float bgAlpha = Math.max(0.45f, Math.min(1f, PanelButtons.alpha(this) / 100f));
+        GradientDrawable panelBg = M3Style.round(M3Style.withAlpha(M3Style.surfaceContainer, bgAlpha), 34);
+        int ol = PanelButtons.outline(this);
+        if (ol == 1) panelBg.setStroke(u(1.2f), M3Style.withAlpha(M3Style.outline, .55f));
+        else if (ol == 2) panelBg.setStroke(u(1.8f), M3Style.withAlpha(M3Style.primary, .85f));
+        else if (ol == 3) panelBg.setStroke(u(2f), M3Style.withAlpha(M3Style.onSurface, .85f));
+        panel.setBackground(panelBg);
+        int sh = PanelButtons.shadow(this);
+        if (sh > 0) {
+            panel.setElevation(u(sh == 1 ? 8 : sh == 2 ? 18 : 30));
+            panel.setOutlineProvider(new android.view.ViewOutlineProvider() {
+                @Override public void getOutline(View v, android.graphics.Outline o) {
+                    o.setRoundRect(0, 0, v.getWidth(), v.getHeight(), u(34));
+                }
+            });
+            if (android.os.Build.VERSION.SDK_INT >= 28) {
+                panel.setOutlineAmbientShadowColor(0xCC000000);
+                panel.setOutlineSpotShadowColor(0xEE000000);
+            }
+        }
+        FrameLayout.LayoutParams pp = new FrameLayout.LayoutParams(u(352), -2, Gravity.CENTER_VERTICAL | Gravity.RIGHT);
+        pp.setMargins(0, u(24), u(20), u(24));
         root.addView(panel, pp);
 
         header();
+
+        bodyScroll = new android.widget.ScrollView(this);
+        bodyScroll.setVerticalScrollBarEnabled(false);
+        bodyScroll.setClipChildren(false);
+        bodyScroll.setClipToPadding(false);
+        bodyScroll.setOverScrollMode(View.OVER_SCROLL_NEVER);
+        body = new LinearLayout(this);
+        body.setOrientation(LinearLayout.VERTICAL);
+        body.setClipChildren(false);
+        body.setClipToPadding(false);
+        body.setPadding(u(4), u(2), u(4), u(4));
+        bodyScroll.addView(body, new android.widget.FrameLayout.LayoutParams(-1, -2));
+        LinearLayout.LayoutParams bsp = new LinearLayout.LayoutParams(-1, 0, 1f);
+        bsp.topMargin = u(4);
+        panel.addView(bodyScroll, bsp);
+
         mediaCard();
         volume = new Volume(this);
-        add(volume, 48, 12);
+        add(volume, 46, 10);
         if (PanelButtons.dimmerOn(this)) {
             dimmer = new Dimmer(this);
-            add(dimmer, 48, 8);
+            add(dimmer, 46, 8);
         }
         tileGrid();
         footer();
@@ -273,6 +314,7 @@ public final class M3Panel extends Activity {
             tiles.add(t);
         }
 
+        int tileH = tiles.size() > 8 ? 44 : 50;
         for (int i = 0; i < tiles.size(); i += 2) {
             LinearLayout row = new LinearLayout(this);
             row.setClipChildren(false);
@@ -281,7 +323,7 @@ public final class M3Panel extends Activity {
                 if (j > i) lp.leftMargin = u(8);
                 row.addView(tiles.get(j), lp);
             }
-            add(row, 50, i == 0 ? 12 : 8);
+            add(row, tileH, i == 0 ? 10 : 7);
         }
     }
 
@@ -326,13 +368,15 @@ public final class M3Panel extends Activity {
         boolean update = M3Update.available(this) != null;
         row.addView(new Pill(this, R.drawable.m3_ic_tune, update ? "Update available" : "Launcher", update,
                 () -> open(new Intent(this, M3Settings.class))), b);
-        add(row, 40, 14);
+        LinearLayout.LayoutParams flp = new LinearLayout.LayoutParams(-1, u(40));
+        flp.topMargin = u(10);
+        panel.addView(row, flp);
     }
 
     private void add(View v, int height, int above) {
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, u(height));
         lp.topMargin = u(above);
-        panel.addView(v, lp);
+        body.addView(v, lp);
     }
 
     // ------------------------------------------------------------------ what they show and do

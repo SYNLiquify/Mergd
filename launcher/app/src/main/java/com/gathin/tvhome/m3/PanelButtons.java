@@ -18,7 +18,8 @@ import java.util.Set;
  */
 public final class PanelButtons {
     static final String ON = "quick_panel", ORDER = "panel_order", HIDDEN = "panel_hidden",
-            DIMMER = "quick_dimmer", APPS = "panel_apps", THEMED_APPS = "panel_themed_apps";
+            DIMMER = "quick_dimmer", APPS = "panel_apps", THEMED_APPS = "panel_themed_apps",
+            ALPHA = "panel_alpha", OUTLINE = "panel_outline", SHADOW = "panel_shadow";
     static final int MAX_APPS = 6;
     static final String NETWORK = "network", BLUETOOTH = "bluetooth", PICTURE = "picture", SOUND = "sound",
             CAPTIONS = "captions", TIMER = "timer", SCREENSAVER = "screensaver", OFF = "off",
@@ -36,6 +37,15 @@ public final class PanelButtons {
     static boolean dimmerOn(Context c) { return M3Data.opt(c, DIMMER, true); }
 
     static boolean themedApps(Context c) { return M3Data.opt(c, THEMED_APPS, true); }
+
+    /** Panel background opacity in percent: 100, 88, 74, 60 (default 92). */
+    static int alpha(Context c) { return M3Data.optInt(c, ALPHA, 92); }
+
+    /** Panel border style: 0 Off, 1 Subtle, 2 Accent, 3 Bright (default 1). */
+    static int outline(Context c) { return M3Data.optInt(c, OUTLINE, 1); }
+
+    /** Panel drop shadow depth: 0 Off, 1 Soft, 2 Medium, 3 Deep (default 2). */
+    static int shadow(Context c) { return M3Data.optInt(c, SHADOW, 2); }
 
     static List<String> apps(Context c) {
         String saved = M3Data.optString(c, APPS);
