@@ -547,6 +547,7 @@ public final class M3Style {
             Rect b = getBounds();
             if (b.isEmpty()) return;
             if (cache == null || cache.getWidth() != b.width() || cache.getHeight() != b.height()) {
+                if (cache != null && !cache.isRecycled()) cache.recycle();
                 cache = Bitmap.createBitmap(b.width(), b.height(), Bitmap.Config.ARGB_8888);
                 dirty = true;
             }

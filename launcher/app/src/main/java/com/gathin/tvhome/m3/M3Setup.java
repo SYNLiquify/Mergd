@@ -90,6 +90,7 @@ public class M3Setup extends Activity {
     @Override
     protected void onDestroy() {
         super.onDestroy();
+        main.removeCallbacksAndMessages(null);
         io.shutdownNow();
     }
 
@@ -589,7 +590,11 @@ public class M3Setup extends Activity {
         ui(() -> { busy = false; status(message, true); });
     }
 
-    private void ui(Runnable r) { main.post(r); }
+    private void ui(Runnable r) {
+        main.post(() -> {
+            if (!isFinishing() && !isDestroyed()) r.run();
+        });
+    }
 
     /** Asks on screen from the ADB thread and waits for the answer. */
     private boolean ask(String q, String detail, String yes, String no) throws InterruptedException {

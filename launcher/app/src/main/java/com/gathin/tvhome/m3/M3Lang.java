@@ -212,10 +212,16 @@ public final class M3Lang {
                 File d = dir(ctx);
                 if (!d.isDirectory() && !d.mkdirs()) throw new IOException("Cannot create " + d);
                 File tmp = new File(d, tag + ".json.tmp");
-                try (FileOutputStream out = new FileOutputStream(tmp)) {
-                    out.write(json.getBytes(StandardCharsets.UTF_8));
+                try {
+                    try (FileOutputStream out = new FileOutputStream(tmp)) {
+                        out.write(json.getBytes(StandardCharsets.UTF_8));
+                    }
+                    if (!tmp.renameTo(file(ctx, tag))) throw new IOException("Cannot save " + tag);
+                    tmp = null;
+                } finally {
+                    if (tmp != null) //noinspection ResultOfMethodCallIgnored
+                        tmp.delete();
                 }
-                if (!tmp.renameTo(file(ctx, tag))) throw new IOException("Cannot save " + tag);
                 synchronized (CACHE) { CACHE.remove(tag); }
                 load(ctx, tag);
                 ok = true;
@@ -255,6 +261,7 @@ public final class M3Lang {
 
     private static String fetch(String url) throws IOException {
         HttpURLConnection conn = (HttpURLConnection) new URL(url).openConnection();
+        conn.setUseCaches(false);
         conn.setConnectTimeout(TIMEOUT_MS);
         conn.setReadTimeout(TIMEOUT_MS);
         try {

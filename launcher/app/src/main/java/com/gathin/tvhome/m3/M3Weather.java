@@ -141,7 +141,13 @@ public final class M3Weather {
     public static String label(Context c) {
         String now = prefs(c).getString("weather_now", null);
         if (!on(c) || now == null || Math.abs(System.currentTimeMillis() - prefs(c).getLong("weather_time", 0)) > SHOW_MS) return null;
-        return degrees(Double.parseDouble(now.split("\\|")[0]), fahrenheit(c));
+        String[] parts = now.split("\\|");
+        if (parts.length == 0 || parts[0].isEmpty()) return null;
+        try {
+            return degrees(Double.parseDouble(parts[0]), fahrenheit(c));
+        } catch (NumberFormatException e) {
+            return null;
+        }
     }
 
     static String degrees(double celsius, boolean fahrenheit) {
@@ -150,7 +156,12 @@ public final class M3Weather {
 
     static int icon(Context c) {
         String[] now = prefs(c).getString("weather_now", "0|0|1").split("\\|");
-        return icon(Integer.parseInt(now[1]), "1".equals(now[2]));
+        if (now.length < 3) return R.drawable.m3_wx_cloud;
+        try {
+            return icon(Integer.parseInt(now[1]), "1".equals(now[2]));
+        } catch (NumberFormatException e) {
+            return R.drawable.m3_wx_cloud;
+        }
     }
 
     /** WMO weather codes, as Open-Meteo gives them. */

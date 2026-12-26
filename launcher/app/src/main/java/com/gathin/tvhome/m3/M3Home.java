@@ -352,6 +352,8 @@ public class M3Home extends Activity {
     protected void onPause() {
         super.onPause();
         inFront = false;
+        if (inputsMenu != null && inputsMenu.isShowing()) inputsMenu.dismiss();
+        if (appMenu != null && appMenu.isShowing()) appMenu.dismiss();
         if (watchNextObserver != null) {
             try { getContentResolver().unregisterContentObserver(watchNextObserver); } catch (RuntimeException ignored) { }
         }
@@ -363,6 +365,10 @@ public class M3Home extends Activity {
     @Override
     protected void onDestroy() {
         super.onDestroy();
+        if (inputsMenu != null && inputsMenu.isShowing()) inputsMenu.dismiss();
+        if (appMenu != null && appMenu.isShowing()) appMenu.dismiss();
+        if (bg != null && bg.getBackground() instanceof M3Motion.Dissolve) ((M3Motion.Dissolve) bg.getBackground()).stop();
+        if (fullBg != null && fullBg.getBackground() instanceof M3Motion.Dissolve) ((M3Motion.Dissolve) fullBg.getBackground()).stop();
         if (nowPlaying != null) nowPlaying.stop();
         // Whatever is still on its way finds nobody here, and nothing keeps this screen in memory.
         root.getViewTreeObserver().removeOnGlobalFocusChangeListener(focusListener);
@@ -385,7 +391,10 @@ public class M3Home extends Activity {
     public void onTrimMemory(int level) {
         super.onTrimMemory(level);
         M3Images.trim();
-        if (level >= TRIM_MEMORY_BACKGROUND) titleArt.evictAll();    // the cards on screen keep theirs
+        if (level >= TRIM_MEMORY_BACKGROUND) {
+            titleArt.evictAll();    // the cards on screen keep theirs
+            M3Motion.Glow.trim();
+        }
     }
 
     @Override
@@ -2309,7 +2318,10 @@ public class M3Home extends Activity {
         out.setDuration(220);
         out.addUpdateListener(a -> d.setAlpha((int) a.getAnimatedValue()));
         out.addListener(new android.animation.AnimatorListenerAdapter() {
-            @Override public void onAnimationEnd(android.animation.Animator a) { block.getOverlay().remove(d); }
+            @Override public void onAnimationEnd(android.animation.Animator a) {
+                block.getOverlay().remove(d);
+                if (!was.isRecycled()) was.recycle();
+            }
         });
         out.start();
         for (View v : new View[]{heroChip, heroMetaRow, heroDesc}) {
@@ -3144,6 +3156,8 @@ public class M3Home extends Activity {
 
         /** Off the screen, waiting to be another card: lets its picture go. */
         void unbind() {
+            if (anim != null) { anim.cancel(); anim = null; }
+            if (glow != null) glow.stop();
             photoUrl = null;
             photo.setBitmap(null);
             if (shape != null) shape.setBitmap(null);
@@ -3385,7 +3399,7 @@ public class M3Home extends Activity {
                 path.rewind();
                 float wl = Math.max(M3Style.u(15f), h * 1.85f);
                 float phaseRad = (float) (phase * Math.PI * 2.0);
-                float step = 1.25f;
+                float step = Math.max(2f, M3Style.u(1.5f));
                 boolean first = true;
                 for (float x = pad; x <= end; x += step) {
                     // Gently taper amplitude near the two endpoints so caps join cleanly
@@ -3666,10 +3680,12 @@ public class M3Home extends Activity {
                 h.title.setText(M3Lang.t(r.title));
                 h.title.setTextSize(TypedValue.COMPLEX_UNIT_PX, u(16));
                 h.title.setTypeface(M3Style.flex(760, 112));
+                h.title.setShadowLayer(0, 0, 0, 0);
                 ((View) h.title.getParent()).setVisibility(r.title.isEmpty() ? View.GONE : View.VISIBLE);
                 h.note.setText(M3Lang.t(r.note));
                 h.note.setVisibility(r.note == null ? View.GONE : View.VISIBLE);
                 h.cards.setBackground(null);
+                h.cards.setElevation(0);
                 LinearLayout.LayoutParams clp = (LinearLayout.LayoutParams) h.cards.getLayoutParams();
                 clp.setMargins(0, 0, 0, 0);
                 h.cards.setLayoutParams(clp);

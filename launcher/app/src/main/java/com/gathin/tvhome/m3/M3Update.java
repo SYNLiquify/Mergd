@@ -254,11 +254,12 @@ final class M3Update {
     private static HttpURLConnection open(String url) throws IOException {
         if (!url.startsWith("https://")) throw new IOException("Not https");
         HttpURLConnection c = (HttpURLConnection) new URL(url).openConnection();
+        c.setUseCaches(false);
         c.setConnectTimeout(10_000);
         c.setReadTimeout(15_000);
         c.setRequestProperty("User-Agent", "M3-Home");        // GitHub asks for one; it names the app, not the TV
-        if (c.getResponseCode() != 200) {
-            int code = c.getResponseCode();
+        int code = c.getResponseCode();
+        if (code != 200) {
             c.disconnect();
             throw new IOException("HTTP " + code);
         }

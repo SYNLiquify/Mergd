@@ -262,6 +262,7 @@
         <activity
             android:name=".m3.M3Home"
             android:exported="true"
+            android:banner="@drawable/banner"
             android:launchMode="singleTask"
             android:stateNotNeeded="true"
             android:clearTaskOnLaunch="true"

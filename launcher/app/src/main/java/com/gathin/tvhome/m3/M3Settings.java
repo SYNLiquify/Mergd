@@ -62,7 +62,11 @@ public class M3Settings extends Activity {
     private int activeCat = CAT_HOME;
     /** The main page's focused row, to return to from a sub-page. */
     private int mainFocus;
+    private int editorPresetIdx;
     private boolean busy;
+    private boolean rebuilding;
+    private Runnable pendingThemeRefresh;
+    private int pendingThemeFocus = -1;
     /** Hears from Android's installer about an update. */
     private android.content.BroadcastReceiver installing;
     private M3Rows rows;
@@ -89,6 +93,7 @@ public class M3Settings extends Activity {
     @Override
     protected void onDestroy() {
         super.onDestroy();
+        main.removeCallbacksAndMessages(null);
         io.shutdownNow();
         stopListening();
     }
@@ -232,7 +237,7 @@ public class M3Settings extends Activity {
             pill.addView(lbl, lblp);
             pill.setOnFocusChangeListener((v, has) -> {
                 M3Style.springScale(v, has ? 1.04f : 1f);
-                if (has && (page != MAIN || activeCat != idx)) {
+                if (!rebuilding && has && (page != MAIN || activeCat != idx)) {
                     selectCategory(idx, false);
                 }
                 paintNavPills();
@@ -913,25 +918,49 @@ public class M3Settings extends Activity {
         section("Clean up");
         View imgRow = row(R.drawable.m3_ic_picture, "Clear image cache", "\u2026",
                 "Deletes cached posters and backdrops. They reload automatically as you browse.", () -> {
-            M3Images.clearImageCache(this);
-            selectCategory(CAT_STORAGE, true);
-            status.setText("Image cache cleared.");
+            busy = true;
+            status.setText("Clearing image cache\u2026");
+            io.execute(() -> {
+                M3Images.clearImageCache(getApplicationContext());
+                main.post(() -> {
+                    busy = false;
+                    if (isFinishing() || isDestroyed()) return;
+                    selectCategory(CAT_STORAGE, true);
+                    status.setText("Image cache cleared.");
+                });
+            });
         }, null);
         View catRow = row(R.drawable.m3_ic_movie, "Clear catalogs & suggestions", "\u2026",
                 "Deletes cached Xperience/Cinemeta lists and picks fresh rotating suggestions.", () -> {
-            M3Images.clearCatalogCache(this);
-            getSharedPreferences("m3_suggestions", MODE_PRIVATE).edit().remove("day").remove("today").apply();
-            M3Data.bumpSettings(this);
-            selectCategory(CAT_STORAGE, true);
-            status.setText("Catalogs and suggestions refreshed.");
+            busy = true;
+            status.setText("Clearing catalogs & suggestions\u2026");
+            io.execute(() -> {
+                M3Images.clearCatalogCache(getApplicationContext());
+                getSharedPreferences("m3_suggestions", MODE_PRIVATE).edit().remove("day").remove("today").apply();
+                M3Data.bumpSettings(getApplicationContext());
+                main.post(() -> {
+                    busy = false;
+                    if (isFinishing() || isDestroyed()) return;
+                    selectCategory(CAT_STORAGE, true);
+                    status.setText("Catalogs and suggestions refreshed.");
+                });
+            });
         }, null);
         row(R.drawable.m3_ic_delete, "Clear all launcher caches", null,
                 "Frees all cached images, catalogs, and suggestions at once.", () -> {
-            M3Images.clearCache(this);
-            getSharedPreferences("m3_suggestions", MODE_PRIVATE).edit().remove("day").remove("today").apply();
-            M3Data.bumpSettings(this);
-            selectCategory(CAT_STORAGE, true);
-            status.setText("All caches cleared.");
+            busy = true;
+            status.setText("Clearing all caches\u2026");
+            io.execute(() -> {
+                M3Images.clearCache(getApplicationContext());
+                getSharedPreferences("m3_suggestions", MODE_PRIVATE).edit().remove("day").remove("today").apply();
+                M3Data.bumpSettings(getApplicationContext());
+                main.post(() -> {
+                    busy = false;
+                    if (isFinishing() || isDestroyed()) return;
+                    selectCategory(CAT_STORAGE, true);
+                    status.setText("All caches cleared.");
+                });
+            });
         }, null);
 
         section("Languages");
@@ -1634,21 +1663,38 @@ public class M3Settings extends Activity {
     }
 
 
-    /** Rebuilds Settings immediately with new Material 3 theme colors while preserving exact focus & scroll. */
     private void refreshThemeLive(boolean inEditor) {
-        int at = focusedIndex();
+        refreshThemeLive(inEditor, null);
+    }
+
+    /** Rebuilds Settings immediately with new Material 3 theme colors while preserving exact focus & scroll. */
+    private void refreshThemeLive(boolean inEditor, String statusMsg) {
+        View f = getCurrentFocus();
+        int cur = f != null && list != null ? list.indexOfChild(f) : -1;
+        if (cur >= 0) pendingThemeFocus = cur;
         int y = scroll != null ? scroll.getScrollY() : 0;
-        list.post(() -> {
-            if (isDestroyed()) return;
-            build();
-            if (inEditor) {
-                showThemeEditor();
-            } else {
-                selectCategory(activeCat, false);
+        if (pendingThemeRefresh != null) main.removeCallbacks(pendingThemeRefresh);
+        pendingThemeRefresh = () -> {
+            pendingThemeRefresh = null;
+            int at = pendingThemeFocus;
+            pendingThemeFocus = -1;
+            if (isFinishing() || isDestroyed()) return;
+            rebuilding = true;
+            try {
+                build();
+                if (inEditor) {
+                    showThemeEditor(at >= 0 ? at : 0);
+                } else {
+                    selectCategory(activeCat, false);
+                    if (at >= 0) focusRow(at);
+                }
+                if (statusMsg != null && status != null) status.setText(statusMsg);
+            } finally {
+                rebuilding = false;
             }
-            if (at >= 0) focusRow(at);
             if (scroll != null) scroll.post(() -> scroll.scrollTo(0, y));
-        });
+        };
+        main.post(pendingThemeRefresh);
     }
 
     private void showLanguages() {
@@ -1666,14 +1712,12 @@ public class M3Settings extends Activity {
         row(R.drawable.m3_ic_font, "System default", cur.isEmpty() ? "\u2713" : null,
                 "Follows your TV's system language (when installed), else English.", () -> {
             M3Lang.setSavedTag(this, "");
-            refreshThemeLive(false);
-            status.setText("Language set to System default.");
+            refreshThemeLive(false, "Language set to System default.");
         }, null);
         row(R.drawable.m3_ic_font, "English", "en".equalsIgnoreCase(cur) ? "\u2713 Active" : "Built-in",
                 "Always built into the launcher.", () -> {
             M3Lang.setSavedTag(this, "en");
-            refreshThemeLive(false);
-            status.setText("Language set to English.");
+            refreshThemeLive(false, "Language set to English.");
         }, null);
         for (String[] entry : installedList) {
             String tag = entry[0], nativeName = entry[1];
@@ -1682,8 +1726,7 @@ public class M3Settings extends Activity {
             View r = row(R.drawable.m3_ic_font, nativeName, val,
                     "OK: switch to " + nativeName + ". Hold OK: delete downloaded pack.", () -> {
                 M3Lang.setSavedTag(this, tag);
-                refreshThemeLive(false);
-                status.setText("Language switched to " + nativeName + ".");
+                refreshThemeLive(false, "Language switched to " + nativeName + ".");
             }, null);
             r.setOnLongClickListener(v -> {
                 M3Lang.delete(this, tag);
@@ -1760,8 +1803,7 @@ public class M3Settings extends Activity {
             String n = input.getText().toString().trim();
             if (!n.isEmpty()) {
                 M3Style.saveCurrentTheme(this, n);
-                refreshThemeLive(true);
-                status.setText("Saved theme \"" + n + "\".");
+                refreshThemeLive(true, "Saved theme \"" + n + "\".");
             }
         });
         b.setNegativeButton("Cancel", null);
@@ -1769,6 +1811,20 @@ public class M3Settings extends Activity {
     }
 
     private void showThemeEditor() {
+        int curP = M3Data.optInt(this, M3Style.KEY_CUST_P, 268);
+        int curS = M3Data.optInt(this, M3Style.KEY_CUST_S, -1);
+        int curT = M3Data.optInt(this, M3Style.KEY_CUST_T, -1);
+        for (int i = 1; i < M3Style.THEMES.length - 1; i++) {
+            String[] th = M3Style.THEMES[i];
+            if (curP == Integer.parseInt(th[1]) && curS == Integer.parseInt(th[2]) && curT == Integer.parseInt(th[3])) {
+                editorPresetIdx = i - 1;
+                break;
+            }
+        }
+        showThemeEditor(0);
+    }
+
+    private void showThemeEditor(int focusAt) {
         M3Data.setOpt(this, M3Style.KEY_THEME, M3Style.THEME_CUSTOM);
         M3Style.applySavedTheme(this);
         clear(THEME_EDITOR, "Material 3 Theme Studio", "Customize Primary, Secondary, Tertiary, Harmony, Vibrancy, and Surface tint, then save & name your theme so it appears in Theme presets.");
@@ -1780,17 +1836,22 @@ public class M3Settings extends Activity {
                 this::promptSaveTheme, null);
         String[] presetCopy = new String[M3Style.THEMES.length - 2];
         for (int i = 1; i < M3Style.THEMES.length - 1; i++) presetCopy[i - 1] = M3Style.THEMES[i][0];
+        editorPresetIdx = Math.max(0, Math.min(presetCopy.length - 1, editorPresetIdx));
         choice(R.drawable.m3_ic_tune, "Copy from preset", "Copies a curated multi-color Material 3 theme into your custom slots so you can tweak it.",
-                presetCopy, 0, i -> {
+                presetCopy, editorPresetIdx, i -> {
+                    editorPresetIdx = i;
                     String[] th = M3Style.THEMES[i + 1];
                     M3Data.setOpt(this, M3Style.KEY_THEME, M3Style.THEME_CUSTOM);
                     M3Data.setOpt(this, M3Style.KEY_SAVED_NAME, "");
                     M3Data.setOpt(this, M3Style.KEY_CUST_P, Integer.parseInt(th[1]));
                     M3Data.setOpt(this, M3Style.KEY_CUST_S, Integer.parseInt(th[2]));
                     M3Data.setOpt(this, M3Style.KEY_CUST_T, Integer.parseInt(th[3]));
+                    int chPct = Integer.parseInt(th[4]);
+                    int tiPct = Integer.parseInt(th[5]);
+                    M3Data.setOpt(this, M3Style.KEY_CUST_CHROMA, chPct >= 124 ? 3 : chPct >= 110 ? 2 : chPct >= 90 ? 1 : 0);
+                    M3Data.setOpt(this, M3Style.KEY_CUST_TINT, tiPct >= 110 ? 2 : tiPct <= 50 ? 0 : 1);
                     M3Style.applySavedTheme(this);
-                    refreshThemeLive(true);
-                    status.setText("Copied " + th[0] + " into Custom theme.");
+                    refreshThemeLive(true, "Copied " + th[0] + " into Custom theme.");
                 });
         row(R.drawable.m3_ic_quick, "Randomize harmonious theme", "Generate",
                 "Creates a fresh balanced 3-color Material 3 Expressive palette automatically.", () -> {
@@ -1804,8 +1865,7 @@ public class M3Settings extends Activity {
             M3Data.setOpt(this, M3Style.KEY_CUST_T, -1);
             M3Data.setOpt(this, M3Style.KEY_CUST_HARMONY, harm);
             M3Style.applySavedTheme(this);
-            refreshThemeLive(true);
-            status.setText("Generated a new harmonious Material 3 theme.");
+            refreshThemeLive(true, "Generated a new harmonious Material 3 theme.");
         }, null);
 
         List<M3Style.SavedTheme> myThemes = M3Style.savedThemes(this);
@@ -1815,13 +1875,11 @@ public class M3Settings extends Activity {
                 View r = row(R.drawable.m3_ic_tune, "\u2605 " + st.name, "Load  \u00b7  Hold OK: delete",
                         "OK loads \"" + st.name + "\" into the editor. Hold OK deletes it.", () -> {
                     M3Style.applyNamedTheme(this, st);
-                    refreshThemeLive(true);
-                    status.setText("Loaded \"" + st.name + "\".");
+                    refreshThemeLive(true, "Loaded \"" + st.name + "\".");
                 }, null);
                 r.setOnLongClickListener(v -> {
                     M3Style.deleteSavedTheme(this, st.name);
-                    refreshThemeLive(true);
-                    status.setText("Deleted theme \"" + st.name + "\".");
+                    refreshThemeLive(true, "Deleted theme \"" + st.name + "\".");
                     return true;
                 });
             }
@@ -1902,7 +1960,7 @@ public class M3Settings extends Activity {
 
         rows.round();
         lockRightPaneFocus();
-        focusRow(0);
+        focusRow(focusAt);
     }
 
     private void renderThemeEditorPreview() {
@@ -2379,7 +2437,9 @@ public class M3Settings extends Activity {
     }
 
     private void stopListening() {
-        if (installing != null) getApplicationContext().unregisterReceiver(installing);
+        if (installing != null) {
+            try { getApplicationContext().unregisterReceiver(installing); } catch (IllegalArgumentException ignored) { }
+        }
         installing = null;
     }
 

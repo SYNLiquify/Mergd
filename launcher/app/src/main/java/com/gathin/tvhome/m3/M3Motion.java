@@ -86,6 +86,11 @@ final class M3Motion {
             if (target != null && (anim == null || !anim.isRunning())) at.set(target.getLeft(), 0, target.getRight(), 1);
         }
 
+        @Override protected void onDetachedFromWindow() {
+            super.onDetachedFromWindow();
+            if (anim != null) anim.cancel();
+        }
+
         @Override protected void dispatchDraw(Canvas c) {
             if (target != null && !at.isEmpty()) {
                 paint.setColor(androidx.core.graphics.ColorUtils.blendARGB(M3Style.secondaryContainer, M3Style.onSurface, focus));
@@ -208,6 +213,14 @@ final class M3Motion {
             anim.addUpdateListener(a -> { shown = (float) a.getAnimatedValue(); invalidateSelf(); });
             anim.start();
         }
+
+        void stop() {
+            if (anim != null) { anim.cancel(); anim = null; }
+            shown = 0f;
+        }
+
+        /** Drops cached glow bitmaps when the app moves to background under memory pressure. */
+        static void trim() { made.clear(); }
 
         private Bitmap blurred() {
             long key = ((long) width << 32) | ((long) height << 16) | radius;

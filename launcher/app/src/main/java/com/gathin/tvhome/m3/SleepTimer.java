@@ -54,7 +54,9 @@ final class SleepTimer {
         screen = new BroadcastReceiver() {
             @Override public void onReceive(Context c, Intent i) { cancel(app); }
         };
-        app.registerReceiver(screen, new IntentFilter(Intent.ACTION_SCREEN_OFF));
+        IntentFilter filter = new IntentFilter(Intent.ACTION_SCREEN_OFF);
+        if (android.os.Build.VERSION.SDK_INT >= 33) app.registerReceiver(screen, filter, Context.RECEIVER_NOT_EXPORTED);
+        else app.registerReceiver(screen, filter);
         warn = () -> Toast.makeText(app, "Sleep timer: the TV turns off in a minute", Toast.LENGTH_LONG).show();
         sleep = () -> {
             cancel(app);
@@ -68,7 +70,9 @@ final class SleepTimer {
         endAt = 0;
         if (warn != null) main.removeCallbacks(warn);
         if (sleep != null) main.removeCallbacks(sleep);
-        if (screen != null) app.unregisterReceiver(screen);
+        if (screen != null) {
+            try { app.unregisterReceiver(screen); } catch (IllegalArgumentException ignored) { }
+        }
         screen = null;
     }
 }

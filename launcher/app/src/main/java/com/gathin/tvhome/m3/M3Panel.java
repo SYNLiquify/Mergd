@@ -369,7 +369,7 @@ public final class M3Panel extends Activity {
             case PanelButtons.BLUETOOTH: tile(icon, name, () -> M3Lang.t("Remotes and more"), () -> false, () -> openBluetooth(page)); break;
             case PanelButtons.PICTURE: tile(icon, name, () -> M3Lang.t("Modes and brightness"), () -> false, () -> open(page)); break;
             case PanelButtons.SOUND: tile(icon, name, () -> M3Lang.t("Modes and speakers"), () -> false, () -> open(page)); break;
-            case PanelButtons.CAPTIONS: tile(icon, name, () -> M3Lang.t(cc.isEnabled() ? "On" : "Off"), cc::isEnabled, this::captions); break;
+            case PanelButtons.CAPTIONS: tile(icon, name, () -> M3Lang.t(cc != null && cc.isEnabled() ? "On" : "Off"), () -> cc != null && cc.isEnabled(), this::captions); break;
             case PanelButtons.TIMER: tile(icon, name, () -> M3Lang.t(SleepTimer.status()), SleepTimer::on, () -> SleepTimer.step(this)); break;
             case PanelButtons.SCREENSAVER: tile(icon, name, () -> M3Lang.t("Start now"), () -> false, () -> leaveThen("screensaver")); break;
             case PanelButtons.MANAGE_APPS: tile(icon, name, () -> M3Lang.t("Manage apps"), () -> false, () -> open(new Intent(Settings.ACTION_MANAGE_APPLICATIONS_SETTINGS))); break;
@@ -460,6 +460,7 @@ public final class M3Panel extends Activity {
 
     private String network() {
         ConnectivityManager cm = getSystemService(ConnectivityManager.class);
+        if (cm == null) return M3Lang.t("Not connected");
         NetworkCapabilities c = cm.getNetworkCapabilities(cm.getActiveNetwork());
         if (c == null) return M3Lang.t("Not connected");
         String how = c.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET) ? M3Lang.t("Ethernet")
@@ -469,7 +470,9 @@ public final class M3Panel extends Activity {
 
     /** Android's own captions switch, which apps read. Changing it needs a permission the installer grants over adb. */
     private void captions() {
-        boolean on = getSystemService(CaptioningManager.class).isEnabled();
+        CaptioningManager cc = getSystemService(CaptioningManager.class);
+        if (cc == null) { open(new Intent(Settings.ACTION_CAPTIONING_SETTINGS)); return; }
+        boolean on = cc.isEnabled();
         try {
             Settings.Secure.putInt(getContentResolver(), CAPTIONS, on ? 0 : 1);
         } catch (SecurityException e) {
@@ -678,6 +681,11 @@ public final class M3Panel extends Activity {
             paint();
         }
 
+        @Override protected void onDetachedFromWindow() {
+            super.onDetachedFromWindow();
+            if (anim != null) anim.cancel();
+        }
+
         void refresh(boolean animate) {
             String s = status.get();
             if (!TextUtils.equals(note.getText(), s)) note.setText(s);
@@ -851,6 +859,7 @@ public final class M3Panel extends Activity {
                 invalidate();
             });
             setOnClickListener(v -> {
+                if (audio == null) return;
                 if (wide) {
                     audio.adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_TOGGLE_MUTE, 0);
                     refresh();
@@ -859,6 +868,7 @@ public final class M3Panel extends Activity {
                 }
             });
             setOnLongClickListener(v -> {
+                if (audio == null) return true;
                 audio.adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_TOGGLE_MUTE, 0);
                 refresh();
                 return true;
@@ -877,6 +887,7 @@ public final class M3Panel extends Activity {
         }
 
         void refresh() {
+            if (audio == null) return;
             int max = Math.max(1, audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC));
             int now = audio.getStreamVolume(AudioManager.STREAM_MUSIC);
             boolean m = audio.isStreamMute(AudioManager.STREAM_MUSIC);
@@ -908,6 +919,7 @@ public final class M3Panel extends Activity {
         };
 
         private boolean external() {
+            if (audio == null) return false;
             for (AudioDeviceInfo d : audio.getDevices(AudioManager.GET_DEVICES_OUTPUTS)) {
                 int t = d.getType();
                 if (t == AudioDeviceInfo.TYPE_HDMI_ARC || t == 29) return true;
@@ -922,6 +934,7 @@ public final class M3Panel extends Activity {
                 return super.onKeyDown(code, e);
             }
             if (code != KeyEvent.KEYCODE_DPAD_LEFT && code != KeyEvent.KEYCODE_DPAD_RIGHT) return super.onKeyDown(code, e);
+            if (audio == null) return true;
             int d = code == KeyEvent.KEYCODE_DPAD_LEFT ? -1 : 1;
             long at = SystemClock.uptimeMillis();
             if (e.getRepeatCount() == 0) external = external();

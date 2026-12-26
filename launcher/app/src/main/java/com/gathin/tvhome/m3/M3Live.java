@@ -81,6 +81,7 @@ final class M3Live {
         if (pkgs.isEmpty()) return out;
         Map<Long, List<Found>> found = new LinkedHashMap<>();
         for (Long ch : pkgs.keySet()) found.put(ch, new ArrayList<>());
+        Map<String, String> appLabels = new java.util.HashMap<>();
         long now = System.currentTimeMillis();
         try (Cursor cur = c.getContentResolver().query(TvContract.PreviewPrograms.CONTENT_URI,
                 new String[]{"channel_id", "title", "poster_art_uri", "logo_uri", "intent_uri", "short_description",
@@ -91,7 +92,7 @@ final class M3Live {
                 Intent i = M3Data.safeIntent(cur.getString(4), pkg);
                 if (i == null) continue;
                 int k = kinds.get(cur.getLong(0));
-                String app = M3Data.appLabel(c, pkg), text = cur.getString(5);
+                String app = appLabels.computeIfAbsent(pkg, p -> M3Data.appLabel(c, p)), text = cur.getString(5);
                 Found f = new Found();
                 f.weight = cur.getLong(6);
                 f.id = cur.getLong(7);
@@ -137,7 +138,7 @@ final class M3Live {
                     }
                     l.sort((a, b) -> a.weight != b.weight ? Long.compare(b.weight, a.weight) : Long.compare(b.id, a.id));
                     Row r = new Row(TITLES[k], times ? M3Data.CONTINUE : M3Data.LAND);   // CONTINUE has the progress wave
-                    r.note = M3Data.appLabel(c, pkg);
+                    r.note = appLabels.computeIfAbsent(pkg, p -> M3Data.appLabel(c, p));
                     r.pkg = pkg;
                     r.items = new ArrayList<>();
                     for (Found f : l.subList(0, Math.min(MOST, l.size()))) r.items.add(f.item);

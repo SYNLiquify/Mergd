@@ -572,16 +572,23 @@ public final class M3Data {
     public static List<Item> nuvioContinue(Context c) {
         if (demo(c)) return sampleContinue(c);
         String nuvio = nuvio(c);
-        if (nuvio == null) return new ArrayList<>();
+        if (nuvio == null) {
+            reconcileContinueWatchingCache(c, java.util.Collections.emptyList());
+            return new ArrayList<>();
+        }
         String[] proj = {"package_name", "title", "episode_title", "season_display_number", "episode_display_number",
                 "poster_art_uri", "intent_uri", "last_engagement_time_utc_millis", "last_playback_position_millis",
                 "duration_millis"};
         List<Object[]> rows = new ArrayList<>();
+        boolean queryOk = false;
         try (Cursor cur = c.getContentResolver().query(TvContract.WatchNextPrograms.CONTENT_URI, proj, null, null, null)) {
-            while (cur != null && cur.moveToNext()) {
-                if (!nuvio.equals(cur.getString(0))) continue;
-                rows.add(new Object[]{cur.getString(1), cur.getString(2), cur.getString(3), cur.getString(4),
-                        cur.getString(5), cur.getString(6), cur.getLong(7), cur.getLong(8), cur.getLong(9)});
+            if (cur != null) {
+                queryOk = true;
+                while (cur.moveToNext()) {
+                    if (!nuvio.equals(cur.getString(0))) continue;
+                    rows.add(new Object[]{cur.getString(1), cur.getString(2), cur.getString(3), cur.getString(4),
+                            cur.getString(5), cur.getString(6), cur.getLong(7), cur.getLong(8), cur.getLong(9)});
+                }
             }
         } catch (Exception e) {
             Log.w(TAG, "watch next: " + e);
@@ -619,7 +626,83 @@ public final class M3Data {
             }
             out.add(it);
         }
+        if (queryOk) reconcileContinueWatchingCache(c, out);
         return out;
+    }
+
+    static final String KEY_CW_URLS = "cw_urls";
+
+    /** Collects every HTTP(S) artwork URL associated with a list of items. */
+    static Set<String> collectItemUrls(List<Item> items) {
+        Set<String> urls = new java.util.LinkedHashSet<>();
+        if (items == null) return urls;
+        for (Item it : items) {
+            if (it == null) continue;
+            addHttpUrl(urls, it.wide);
+            addHttpUrl(urls, it.backdrop);
+            addHttpUrl(urls, it.backdropAlt);
+            addHttpUrl(urls, it.poster);
+            addHttpUrl(urls, it.logo);
+        }
+        return urls;
+    }
+
+    private static void addHttpUrl(Set<String> urls, String url) {
+        if (url != null && (url.startsWith("http://") || url.startsWith("https://"))) urls.add(url);
+    }
+
+    /**
+     * Diffs current Continue Watching artwork URLs against the last snapshot and immediately evicts
+     * any removed/finished/cleared entry's cached thumbnails from RAM and disk (unless still active
+     * in the rotating suggestion pool).
+     */
+    static void reconcileContinueWatchingCache(Context c, List<Item> currentItems) {
+        SharedPreferences state = c.getSharedPreferences(SUGGEST_PREFS, Context.MODE_PRIVATE);
+        Set<String> prev = splitLines(state.getString(KEY_CW_URLS, ""));
+        Set<String> current = collectItemUrls(currentItems);
+        if (prev.equals(current)) return;
+        Set<String> removed = new HashSet<>(prev);
+        removed.removeAll(current);
+        if (!removed.isEmpty()) {
+            // Keep images still displayed in the active rotating suggestions pool.
+            Set<String> pool = splitLines(state.getString("pool_urls", ""));
+            removed.removeAll(pool);
+            if (!removed.isEmpty()) M3Images.evictUrls(c, removed);
+        }
+        state.edit().putString(KEY_CW_URLS, android.text.TextUtils.join("\n", current)).apply();
+    }
+
+    /**
+     * All artwork URLs currently referenced by Continue Watching, rotating suggestions, or cached
+     * Xperience catalogs. Used by M3Images' bounded periodic orphan sweep.
+     */
+    static Set<String> activeCachedUrls(Context c) {
+        SharedPreferences state = c.getSharedPreferences(SUGGEST_PREFS, Context.MODE_PRIVATE);
+        Set<String> active = new HashSet<>();
+        active.addAll(splitLines(state.getString(KEY_CW_URLS, "")));
+        active.addAll(splitLines(state.getString("pool_urls", "")));
+        File xpDir = new File(c.getCacheDir(), "xp");
+        File[] files = xpDir.listFiles();
+        if (files != null) {
+            for (File f : files) {
+                String n = f.getName();
+                if (!n.endsWith(".json") || "manifest.json".equals(n)) continue;
+                String json = read(f);
+                if (json == null) continue;
+                try {
+                    JSONArray metas = new JSONObject(json).optJSONArray("metas");
+                    if (metas == null) continue;
+                    for (int i = 0; i < metas.length() && i < 30; i++) {
+                        JSONObject m = metas.optJSONObject(i);
+                        if (m == null) continue;
+                        addHttpUrl(active, opt(m, "poster"));
+                        addHttpUrl(active, opt(m, "background"));
+                        addHttpUrl(active, titleLogo(opt(m, "logo"), m.optString("id")));
+                    }
+                } catch (Exception ignored) { }
+            }
+        }
+        return active;
     }
 
     private static List<Item> sampleContinue(Context c) {
@@ -934,6 +1017,7 @@ public final class M3Data {
             p.setShader(new android.graphics.BitmapShader(flat, android.graphics.Shader.TileMode.CLAMP,
                     android.graphics.Shader.TileMode.CLAMP));
             new android.graphics.Canvas(out).drawRoundRect(0, 0, size, size, size * round, size * round, p);
+            flat.recycle();
             return new android.graphics.drawable.BitmapDrawable(c.getResources(), out);
         } catch (PackageManager.NameNotFoundException e) {
             return null;
@@ -1071,6 +1155,7 @@ public final class M3Data {
     static String fetch(String url) {
         try {
             HttpURLConnection c = (HttpURLConnection) new URL(url).openConnection();
+            c.setUseCaches(false);
             c.setConnectTimeout(8000);
             c.setReadTimeout(15000);
             c.setRequestProperty("Accept", "application/json");
@@ -1118,7 +1203,7 @@ public final class M3Data {
 
     private static final String CINEMETA = "https://v3-cinemeta.strem.io/catalog/%s/top.json";
     private static final long CINEMETA_TTL = 6 * 60 * 60 * 1000L;
-    private static final String SUGGEST_PREFS = "m3_suggestions";
+    static final String SUGGEST_PREFS = "m3_suggestions";
     private static final int SUGGEST_PER_KIND = 20;
 
     /**
@@ -1161,11 +1246,14 @@ public final class M3Data {
             Set<String> newUrls = new java.util.LinkedHashSet<>();
             for (Item it : picked) {
                 todayKeys.add(suggestKey(it));
-                if (it.backdrop != null) newUrls.add(it.backdrop);
-                if (it.logo != null) newUrls.add(it.logo);
+                addHttpUrl(newUrls, it.backdrop);
+                addHttpUrl(newUrls, it.wide);
+                addHttpUrl(newUrls, it.poster);
+                addHttpUrl(newUrls, it.logo);
             }
             Set<String> oldUrls = splitLines(state.getString("pool_urls", ""));
             oldUrls.removeAll(newUrls);
+            oldUrls.removeAll(splitLines(state.getString(KEY_CW_URLS, "")));
             if (!oldUrls.isEmpty()) M3Images.evictUrls(c, oldUrls);
             if (restarted[0]) seen = new HashSet<>(yesterday);
             seen.addAll(todayKeys);
