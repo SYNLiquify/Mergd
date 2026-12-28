@@ -529,6 +529,22 @@ public final class M3Data {
         return null;
     }
 
+    /** True when a failed package-locked ACTION_VIEW https link can safely retry without a target package. */
+    static boolean canRetryUnpackaged(String action, String pkg, String scheme) {
+        return Intent.ACTION_VIEW.equals(action)
+                && pkg != null && !pkg.isEmpty()
+                && "https".equalsIgnoreCase(scheme);
+    }
+
+    /** Builds an unpackaged fallback for a package-locked https ACTION_VIEW intent (e.g. trailers without YouTube TV). */
+    static Intent trailerFallback(Intent primary) {
+        if (primary == null) return null;
+        Uri data = primary.getData();
+        String scheme = data == null ? null : data.getScheme();
+        if (!canRetryUnpackaged(primary.getAction(), primary.getPackage(), scheme)) return null;
+        return new Intent(Intent.ACTION_VIEW, data).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+    }
+
     private static String genres(Object g) {
         if (g == null) return null;
         List<String> l = new ArrayList<>();

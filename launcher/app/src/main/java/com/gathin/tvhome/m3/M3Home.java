@@ -2780,6 +2780,13 @@ public class M3Home extends Activity {
         try {
             startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
         } catch (ActivityNotFoundException | SecurityException e) {
+            Intent fallback = M3Data.trailerFallback(i);
+            if (fallback != null) {
+                try {
+                    startActivity(fallback);
+                    return;
+                } catch (ActivityNotFoundException | SecurityException ignored) { }
+            }
             Toast.makeText(this, M3Lang.t("Couldn't open that"), Toast.LENGTH_SHORT).show();
         }
     }
