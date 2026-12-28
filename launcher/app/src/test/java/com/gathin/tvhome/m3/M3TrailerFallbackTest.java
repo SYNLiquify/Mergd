@@ -29,6 +29,12 @@ public class M3TrailerFallbackTest {
             String raw = new String(Files.readAllBytes(f.toPath()), StandardCharsets.UTF_8);
             JSONObject obj = new JSONObject(raw);
             assertTrue(f.getName() + " missing Trailer", obj.has("Trailer"));
+            String trailer = obj.getString("Trailer").trim();
+            assertFalse(f.getName() + " empty Trailer", trailer.isEmpty());
+            for (String bad : Arrays.asList("Anh\u00e4nger", "Anhenger", "Rimorchio", "Aanhangwagen",
+                    "Przyczepa", "Reboque", "\u0645\u0642\u0637\u0648\u0631\u0629", "\u0422\u0440\u0430\u0438\u043b\u0435\u0440")) {
+                assertFalse(f.getName() + " has vehicle-trailer/bad Trailer value: " + trailer, bad.equals(trailer));
+            }
             assertTrue(f.getName() + " missing Details", obj.has("Details"));
             assertTrue(f.getName() + " missing Trailer (YouTube)", obj.has("Trailer (YouTube)"));
             String val = obj.getString("Trailer (YouTube)").trim();
