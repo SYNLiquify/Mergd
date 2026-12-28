@@ -7,12 +7,35 @@ import static org.junit.Assert.assertTrue;
 
 import android.content.Intent;
 
+import org.json.JSONObject;
 import org.junit.Test;
 
+import java.io.File;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.util.Arrays;
 import java.util.List;
 
 public class M3TrailerFallbackTest {
+
+    @Test
+    public void trailerYouTubeKeyExistsAndIsTranslatedInAll31Packs() throws Exception {
+        File dir = new File("src/main/lang");
+        if (!dir.isDirectory()) dir = new File("launcher/app/src/main/lang");
+        assertTrue("lang dir not found: " + dir.getAbsolutePath(), dir.isDirectory());
+        File[] files = dir.listFiles((d, name) -> name.endsWith(".json"));
+        assertEquals(31, files == null ? 0 : files.length);
+        for (File f : files) {
+            String raw = new String(Files.readAllBytes(f.toPath()), StandardCharsets.UTF_8);
+            JSONObject obj = new JSONObject(raw);
+            assertTrue(f.getName() + " missing Trailer", obj.has("Trailer"));
+            assertTrue(f.getName() + " missing Details", obj.has("Details"));
+            assertTrue(f.getName() + " missing Trailer (YouTube)", obj.has("Trailer (YouTube)"));
+            String val = obj.getString("Trailer (YouTube)").trim();
+            assertFalse(f.getName() + " empty Trailer (YouTube)", val.isEmpty());
+            assertFalse(f.getName() + " untranslated Trailer (YouTube)", "Trailer (YouTube)".equals(val));
+        }
+    }
 
     @Test
     public void routesTrailerToNuvioOnlyWhenBothNuvioAndDetailsExist() {
