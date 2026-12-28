@@ -84,4 +84,34 @@ public class M3UpdateTest {
         assertTrue(armv7 > base && arm64 > armv7 && x8664 > arm64 && univ > x8664);
         assertTrue(armv7 > prevMax);
     }
+
+    @Test
+    public void rejectsDraftAndPrereleasePayloads() {
+        assertTrue(M3Update.isPublishableRelease(false, false));
+        assertFalse(M3Update.isPublishableRelease(true, false));
+        assertFalse(M3Update.isPublishableRelease(false, true));
+        assertFalse(M3Update.isPublishableRelease(true, true));
+    }
+
+    @Test
+    public void allowsExplicitHttpsRedirectsOnly() {
+        for (int code : new int[] { 301, 302, 303, 307, 308 }) {
+            assertTrue(M3Update.isRedirectCode(code));
+            assertTrue(M3Update.isAllowedRedirect(code, "https://api.github.com/repos/SYNLiquify/Mergd/releases/latest"));
+            assertFalse(M3Update.isAllowedRedirect(code, "http://api.github.com/repos/SYNLiquify/Mergd/releases/latest"));
+            assertFalse(M3Update.isAllowedRedirect(code, null));
+            assertFalse(M3Update.isAllowedRedirect(code, ""));
+        }
+        assertFalse(M3Update.isRedirectCode(200));
+        assertFalse(M3Update.isRedirectCode(404));
+        assertFalse(M3Update.isAllowedRedirect(404, "https://example.com"));
+    }
+
+    @Test
+    public void usesPersistedTriedKeyAndMergdUserAgent() {
+        assertEquals("update_tried", M3Update.KEY_TRIED);
+        assertEquals("update_checked", M3Update.KEY_CHECKED);
+        assertEquals("update_version", M3Update.KEY_VERSION);
+        assertEquals("Mergd", M3Update.USER_AGENT);
+    }
 }

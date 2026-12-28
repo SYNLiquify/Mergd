@@ -2466,7 +2466,11 @@ public class M3Home extends Activity {
             addMenuRow(list, R.drawable.m3_ic_next, "Next track", null, () -> mediaControl(2));
         } else {
             if (detailsInMenu(it)) addMenuRow(list, R.drawable.m3_ic_info, "Details", null, () -> launch(it.details));
-            if (it.trailer != null) addMenuRow(list, R.drawable.m3_ic_movie, "Trailer", null, () -> launch(it.trailer));
+            if (it.trailer != null) addMenuRow(list, R.drawable.m3_ic_movie, "Trailer", null, () -> {
+                Intent resolved = M3Data.resolveTrailerIntent(this, it.trailer);
+                if (resolved != null) launch(resolved);
+                else Toast.makeText(this, M3Lang.t("Couldn't open that"), Toast.LENGTH_SHORT).show();
+            });
         }
         popMenu(list, playBtn);
         return true;

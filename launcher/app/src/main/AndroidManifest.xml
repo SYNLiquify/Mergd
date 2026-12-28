@@ -88,6 +88,12 @@
             <category android:name="android.intent.category.BROWSABLE" />
             <data android:scheme="nuvio" />
         </intent>
+        <!-- Trailer fallback: lets resolveActivity() see YouTube TV, TizenTube Cobalt, and browsers on Android 11+. -->
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <category android:name="android.intent.category.BROWSABLE" />
+            <data android:scheme="https" android:host="www.youtube.com" />
+        </intent>
         <!-- stock_home_redirect: HomeKeyService looks up the stock launcher's HOME activity. -->
         <intent>
             <action android:name="android.intent.action.MAIN" />

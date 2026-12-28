@@ -517,6 +517,38 @@ public final class M3Data {
         return nuvioDetail(id, type, name, poster, backdrop).putExtra("videoId", id).putExtra("launchMode", "stream");
     }
 
+    /** Ordered YouTube-compatible video clients tried before falling back to an unpackaged browser VIEW intent. */
+    static final String[] TRAILER_PACKAGES = { YOUTUBE, "io.gh.reisxd.tizentube.cobalt" };
+
+    /** Pure ordered list of candidate packages for trailers; trailing {@code null} means unpackaged VIEW fallback. */
+    static List<String> trailerCandidatePackages() {
+        List<String> out = new ArrayList<>(Arrays.asList(TRAILER_PACKAGES));
+        out.add(null);
+        return out;
+    }
+
+    /** Picks the first candidate package that resolves the trailer URI, or unpackaged ACTION_VIEW if none do. */
+    static String pickTrailerPackage(java.util.function.Predicate<String> canResolve) {
+        for (String pkg : trailerCandidatePackages()) {
+            if (canResolve.test(pkg)) return pkg;
+        }
+        return null;
+    }
+
+    /** Resolves a trailer Intent via PackageManager without firing Intents at absent packages. */
+    static Intent resolveTrailerIntent(Context c, Intent primary) {
+        if (primary == null || primary.getData() == null) return primary;
+        PackageManager pm = c.getPackageManager();
+        for (String pkg : trailerCandidatePackages()) {
+            Intent candidate = new Intent(Intent.ACTION_VIEW, primary.getData())
+                    .addCategory(Intent.CATEGORY_BROWSABLE)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            if (pkg != null) candidate.setPackage(pkg);
+            if (pm.resolveActivity(candidate, 0) != null) return candidate;
+        }
+        return null;
+    }
+
     private static Intent trailer(JSONArray trailers) {
         if (trailers == null) return null;
         for (int i = 0; i < trailers.length(); i++) {
@@ -524,7 +556,8 @@ public final class M3Data {
             String src = t == null ? null : t.optString("source", null);
             if (src != null && src.matches("[A-Za-z0-9_-]{6,20}"))
                 return new Intent(Intent.ACTION_VIEW, Uri.parse("https://www.youtube.com/watch?v=" + src))
-                        .setPackage(YOUTUBE).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                        .setPackage(YOUTUBE).addCategory(Intent.CATEGORY_BROWSABLE)
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
         }
         return null;
     }
@@ -542,7 +575,9 @@ public final class M3Data {
         Uri data = primary.getData();
         String scheme = data == null ? null : data.getScheme();
         if (!canRetryUnpackaged(primary.getAction(), primary.getPackage(), scheme)) return null;
-        return new Intent(Intent.ACTION_VIEW, data).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        return new Intent(Intent.ACTION_VIEW, data)
+                .addCategory(Intent.CATEGORY_BROWSABLE)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
     }
 
     private static String genres(Object g) {

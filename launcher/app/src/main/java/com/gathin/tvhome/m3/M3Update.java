@@ -48,9 +48,14 @@ final class M3Update {
             "app-release.apk"
     };
     private static final long MAX_APK = 50L * 1024 * 1024;
+    private static final int MAX_REDIRECTS = 5;
+    static final String KEY_CHECKED = "update_checked";
+    static final String KEY_TRIED = "update_tried";
+    static final String KEY_VERSION = "update_version";
+    static final String USER_AGENT = "Mergd";
 
     private static final long DAY_MS = 24 * 60 * 60_000L, RETRY_MS = 60 * 60_000L;
-    /** When Home last tried, so a TV without internet doesn't ask at every tick. */
+    /** When Home last tried, mirrored to m3.xml under KEY_TRIED so failure backoff survives restarts. */
     private static volatile long tried;
 
     private M3Update() { }
@@ -59,7 +64,9 @@ final class M3Update {
 
     /** Whether Home should look now. */
     static boolean due(Context c) {
-        return auto(c) && due(System.currentTimeMillis(), prefs(c).getLong("update_checked", 0), tried);
+        android.content.SharedPreferences p = prefs(c);
+        long lastTried = Math.max(tried, p.getLong(KEY_TRIED, 0));
+        return auto(c) && due(System.currentTimeMillis(), p.getLong(KEY_CHECKED, 0), lastTried);
     }
 
     /** Once a day, and an hour after a try that failed. A clock set back counts as due. */
@@ -69,19 +76,21 @@ final class M3Update {
 
     /** Off the main thread: looks, and remembers the answer for available(). */
     static void look(Context c) {
-        tried = System.currentTimeMillis();
+        long now = System.currentTimeMillis();
+        tried = now;
+        prefs(c).edit().putLong(KEY_TRIED, now).apply();
         try {
             remember(c, latest());
         } catch (IOException | JSONException | RuntimeException ignored) { }    // offline: the next try
     }
 
     static void remember(Context c, Release r) {
-        prefs(c).edit().putString("update_version", r.version).putLong("update_checked", System.currentTimeMillis()).apply();
+        prefs(c).edit().putString(KEY_VERSION, r.version).putLong(KEY_CHECKED, System.currentTimeMillis()).apply();
     }
 
     /** The newer version found by the last look, or null: none, or looking by itself is off. */
     static String available(Context c) {
-        String seen = prefs(c).getString("update_version", "");
+        String seen = prefs(c).getString(KEY_VERSION, "");
         return auto(c) && newer(seen, installed(c)) ? seen : null;
     }
 
@@ -118,6 +127,9 @@ final class M3Update {
             }
             JSONObject o = new JSONObject(new String(out.toByteArray(), StandardCharsets.UTF_8));
             Release release = new Release();
+            if (!isPublishableRelease(o.optBoolean("draft", false), o.optBoolean("prerelease", false))) {
+                return release;
+            }
             release.version = version(o.getString("tag_name"));
             JSONArray assets = o.getJSONArray("assets");
             int bestRank = Integer.MAX_VALUE;
@@ -166,6 +178,18 @@ final class M3Update {
     /** Accepts canonical release APK filenames attached to a fork release. */
     static boolean matchesAsset(String name) {
         return assetRank(name) >= 0;
+    }
+
+    static boolean isPublishableRelease(boolean draft, boolean prerelease) {
+        return !draft && !prerelease;
+    }
+
+    static boolean isRedirectCode(int code) {
+        return code == 301 || code == 302 || code == 303 || code == 307 || code == 308;
+    }
+
+    static boolean isAllowedRedirect(int code, String location) {
+        return isRedirectCode(code) && location != null && location.startsWith("https://");
     }
 
     /** "m3-home-v1.4.0" or "v1.4.0" -> "1.4.0"; anything else isn't one of ours. */
@@ -273,7 +297,7 @@ final class M3Update {
         try {
             id = installer.createSession(params);
             try (PackageInstaller.Session s = installer.openSession(id)) {
-                try (OutputStream out = s.openWrite("m3-home", 0, apk.length())) {
+                try (OutputStream out = s.openWrite("mergd", 0, apk.length())) {
                     Files.copy(apk.toPath(), out);
                     s.fsync(out);
                 }
@@ -298,17 +322,22 @@ final class M3Update {
     }
 
     private static HttpURLConnection open(String url) throws IOException {
-        if (!url.startsWith("https://")) throw new IOException("Not https");
-        HttpURLConnection c = (HttpURLConnection) new URL(url).openConnection();
-        c.setUseCaches(false);
-        c.setConnectTimeout(10_000);
-        c.setReadTimeout(15_000);
-        c.setRequestProperty("User-Agent", "M3-Home");        // GitHub asks for one; it names the app, not the TV
-        int code = c.getResponseCode();
-        if (code != 200) {
+        String current = url;
+        for (int hop = 0; hop <= MAX_REDIRECTS; hop++) {
+            if (!current.startsWith("https://")) throw new IOException("Not https");
+            HttpURLConnection c = (HttpURLConnection) new URL(current).openConnection();
+            c.setUseCaches(false);
+            c.setInstanceFollowRedirects(false);
+            c.setConnectTimeout(10_000);
+            c.setReadTimeout(15_000);
+            c.setRequestProperty("User-Agent", USER_AGENT);    // GitHub asks for one; it names the app, not the TV
+            int code = c.getResponseCode();
+            if (code == 200) return c;
+            String location = c.getHeaderField("Location");
             c.disconnect();
-            throw new IOException("HTTP " + code);
+            if (!isAllowedRedirect(code, location)) throw new IOException("HTTP " + code);
+            current = location;
         }
-        return c;
+        throw new IOException("Too many redirects");
     }
 }
