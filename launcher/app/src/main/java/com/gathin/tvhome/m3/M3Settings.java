@@ -1492,8 +1492,12 @@ public class M3Settings extends Activity {
         LinearLayout col = new LinearLayout(this);
         col.setOrientation(LinearLayout.VERTICAL);
         col.setGravity(Gravity.CENTER_HORIZONTAL);
-        float cSize = sz == 0 ? 20f : sz == 2 ? 30f : sz == 3 ? 36f : 25f;
+        float cSize = sz == 0 ? 18f : sz == 2 ? 24f : sz == 3 ? 28f : 21f;
         TextView clk = text(cSize, M3Style.flex(850, 118), 0xF5FFFFFF);
+        clk.setSingleLine(true);
+        clk.setMaxWidth(pw - u(36));
+        clk.setAutoSizeTextTypeUniformWithConfiguration(
+                Math.max(1, u(10f)), Math.max(2, u(cSize)), 1, TypedValue.COMPLEX_UNIT_PX);
         clk.setText(android.text.format.DateFormat.getTimeFormat(this).format(new java.util.Date()));
         col.addView(clk);
         if (showDate) {
