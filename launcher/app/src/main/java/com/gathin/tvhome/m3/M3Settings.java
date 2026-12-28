@@ -1496,10 +1496,8 @@ public class M3Settings extends Activity {
         TextView clk = text(cSize, M3Style.flex(850, 118), 0xF5FFFFFF);
         clk.setSingleLine(true);
         clk.setMaxWidth(pw - u(36));
-        clk.setAutoSizeTextTypeUniformWithConfiguration(
-                Math.max(1, u(10f)), Math.max(2, u(cSize)), 1, TypedValue.COMPLEX_UNIT_PX);
         clk.setText(android.text.format.DateFormat.getTimeFormat(this).format(new java.util.Date()));
-        col.addView(clk);
+        col.addView(clk, new LinearLayout.LayoutParams(-2, -2));
         if (showDate) {
             TextView dt = text(8.5f, M3Style.flex(500, 100), 0xB3FFFFFF);
             String wx = M3Weather.label(this);
