@@ -406,8 +406,7 @@ public final class M3Data {
                 it.logo = titleLogo(opt(m, "logo"), id);
                 it.description = opt(m, "description");
                 it.genre = genres(m.opt("genres"));
-                String year = opt(m, "releaseInfo");
-                if (year != null && year.endsWith("-")) year = year.substring(0, year.length() - 1) + "–now";
+                String year = formatReleaseYear(opt(m, "releaseInfo"));
                 it.meta = join(" • ", year, it.genre,
                         m.optString("imdbRating", "").isEmpty() ? null : "★ " + m.optString("imdbRating"));
                 it.details = nuvioDetail(id, t, it.title, it.poster, it.backdrop);
@@ -578,6 +577,21 @@ public final class M3Data {
         return new Intent(Intent.ACTION_VIEW, data)
                 .addCategory(Intent.CATEGORY_BROWSABLE)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+    }
+
+    /** Strips a trailing hyphen/en-dash/em-dash on ongoing series (e.g. "2025\u2013" -> "2025"). */
+    static String formatReleaseYear(String raw) {
+        if (raw == null) return null;
+        String s = raw.trim();
+        while (!s.isEmpty()) {
+            char last = s.charAt(s.length() - 1);
+            if (last == '-' || last == '\u2013' || last == '\u2014') {
+                s = s.substring(0, s.length() - 1).trim();
+            } else {
+                break;
+            }
+        }
+        return s.isEmpty() ? null : s;
     }
 
     private static String genres(Object g) {
@@ -1448,8 +1462,7 @@ public final class M3Data {
                 it.logo = titleLogo(opt(m, "logo"), id);
                 it.description = opt(m, "description");
                 it.genre = genres(m.opt("genres"));
-                String year = opt(m, "releaseInfo");
-                if (year != null && year.endsWith("-")) year = year.substring(0, year.length() - 1) + "\u2013now";
+                String year = formatReleaseYear(opt(m, "releaseInfo"));
                 String rating = m.optString("imdbRating", "").trim();
                 it.meta = join(" \u2022 ", year, it.genre, rating.isEmpty() ? null : "\u2605 " + rating);
                 it.chip = "SUGGESTED \u00b7 " + ("series".equals(t) ? "SERIES" : "MOVIE");
