@@ -526,11 +526,6 @@ public final class M3Data {
         return out;
     }
 
-    /** True when the hold-OK Trailer action should open Nuvio's detail page (which has its own trailer player). */
-    static boolean canRouteTrailerToNuvio(boolean hasNuvio, boolean hasDetails) {
-        return hasNuvio && hasDetails;
-    }
-
     /** Picks the first candidate package that resolves the trailer URI, or unpackaged ACTION_VIEW if none do. */
     static String pickTrailerPackage(java.util.function.Predicate<String> canResolve) {
         for (String pkg : trailerCandidatePackages()) {

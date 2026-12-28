@@ -19,7 +19,7 @@ import java.util.List;
 public class M3TrailerFallbackTest {
 
     @Test
-    public void trailerYouTubeKeyExistsAndIsTranslatedInAll31Packs() throws Exception {
+    public void trailerAndDetailsKeysExistAndHaveValidValuesInAll31Packs() throws Exception {
         File dir = new File("src/main/lang");
         if (!dir.isDirectory()) dir = new File("launcher/app/src/main/lang");
         assertTrue("lang dir not found: " + dir.getAbsolutePath(), dir.isDirectory());
@@ -36,19 +36,9 @@ public class M3TrailerFallbackTest {
                 assertFalse(f.getName() + " has vehicle-trailer/bad Trailer value: " + trailer, bad.equals(trailer));
             }
             assertTrue(f.getName() + " missing Details", obj.has("Details"));
-            assertTrue(f.getName() + " missing Trailer (YouTube)", obj.has("Trailer (YouTube)"));
-            String val = obj.getString("Trailer (YouTube)").trim();
-            assertFalse(f.getName() + " empty Trailer (YouTube)", val.isEmpty());
-            assertFalse(f.getName() + " untranslated Trailer (YouTube)", "Trailer (YouTube)".equals(val));
+            assertFalse(f.getName() + " empty Details", obj.getString("Details").trim().isEmpty());
+            assertFalse(f.getName() + " still has removed Trailer (YouTube) key", obj.has("Trailer (YouTube)"));
         }
-    }
-
-    @Test
-    public void routesTrailerToNuvioOnlyWhenBothNuvioAndDetailsExist() {
-        assertTrue(M3Data.canRouteTrailerToNuvio(true, true));
-        assertFalse(M3Data.canRouteTrailerToNuvio(true, false));
-        assertFalse(M3Data.canRouteTrailerToNuvio(false, true));
-        assertFalse(M3Data.canRouteTrailerToNuvio(false, false));
     }
 
     @Test
