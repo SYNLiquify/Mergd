@@ -15,6 +15,14 @@ import java.util.List;
 public class M3TrailerFallbackTest {
 
     @Test
+    public void routesTrailerToNuvioOnlyWhenBothNuvioAndDetailsExist() {
+        assertTrue(M3Data.canRouteTrailerToNuvio(true, true));
+        assertFalse(M3Data.canRouteTrailerToNuvio(true, false));
+        assertFalse(M3Data.canRouteTrailerToNuvio(false, true));
+        assertFalse(M3Data.canRouteTrailerToNuvio(false, false));
+    }
+
+    @Test
     public void candidateOrderPrefersYouTubeThenTizenTubeThenUnpackagedFallback() {
         List<String> order = M3Data.trailerCandidatePackages();
         assertEquals(Arrays.asList(M3Data.YOUTUBE, "io.gh.reisxd.tizentube.cobalt", null), order);
